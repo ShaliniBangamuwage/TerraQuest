@@ -598,8 +598,10 @@ export function TerraReelsScreen({ navigation }: Props) {
                   }}
                   onComplete={(watchedMs, completionPercentage) => {
                     if (completionPercentage >= 95) {
+                      const watchedDeltaMs = Math.max(0, Math.round(watchedMs - lastReportedWatch.current));
+                      lastReportedWatch.current = watchedMs;
                       void sendEvents([makeEvent('WATCH_COMPLETE', reel, {
-                        watchDurationMs: Math.min(Math.round(watchedMs), 120_000),
+                        watchDurationMs: Math.min(watchedDeltaMs, 120_000),
                         completionPercentage,
                       })]);
                     }

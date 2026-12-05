@@ -84,10 +84,19 @@ export type ReelHistoryResponse = {
   nextCursor: string | null;
 };
 const OFFLINE_QUEUE_PREFIX = 'terraquest.reels.offline-events.v1.';
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export function createReelIdempotencyKey(): string {
   const randomPart = () => Math.floor(Math.random() * 0x100000000).toString(16).padStart(8, '0');
   return `${randomPart()}-${randomPart().slice(0, 4)}-4${randomPart().slice(1, 4)}-a${randomPart().slice(1, 4)}-${randomPart()}${randomPart().slice(0, 4)}`;
+}
+
+export function normalizeQueuedReelEventKeys(events: ReelEvent[]): ReelEvent[] {
+  return events.map(event => (
+    typeof event.idempotencyKey === 'string' && UUID_PATTERN.test(event.idempotencyKey)
+      ? event
+      : { ...event, idempotencyKey: createReelIdempotencyKey() }
+  ));
 }
 
 export async function trackTravelInterest(
@@ -180,7 +189,11 @@ export async function syncQueuedReelEvents(userId: string): Promise<void> {
   const events = pending.filter((event): event is ReelEvent =>
     typeof event === 'object' && event !== null && 'idempotencyKey' in event && 'event' in event);
   if (!events.length) return;
-  await recordReelEvents(events, true);
+  const normalizedEvents = normalizeQueuedReelEventKeys(events);
+  if (normalizedEvents.some((event, index) => event.idempotencyKey !== events[index]?.idempotencyKey)) {
+    await AsyncStorage.setItem(queueKey, JSON.stringify(normalizedEvents));
+  }
+  await recordReelEvents(normalizedEvents, true);
   await AsyncStorage.removeItem(queueKey);
 }
 
