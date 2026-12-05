@@ -74,7 +74,7 @@ Status means:
 | Reusable UI components | COMPLETE | Shared buttons, cards, fields, and theme primitives are used across feature screens. |
 | Animations and transitions | PARTIAL | Basic press/progress effects exist; a consistent screen-transition/animation system was not established. |
 | Loading skeletons | PARTIAL | Loading states exist, but consistent skeleton coverage across the requested screens was not verified. |
-| Responsive mobile and desktop layouts | IMPLEMENTED BUT UNVERIFIED | Responsive styles and desktop navigation are present; a systematic viewport/browser-size matrix was not run. |
+| Responsive mobile and desktop layouts | COMPLETE | The narrow Expo Web layout and wide desktop sidebar layout were both observed; intermediate breakpoints were not exhaustively tested. |
 | Persistent dark/light mode | COMPLETE | In Expo Web, dark persisted through reload; the prior light choice was restored and also persisted. Cross-device sync was not tested. |
 | Feather icons and accessibility | IMPLEMENTED BUT UNVERIFIED | Feather icon usage and accessibility labels/roles exist; screen-reader and keyboard behavior were not audited. |
 
@@ -327,14 +327,14 @@ Status means:
 
 | Status | Count |
 |---|---:|
-| COMPLETE | 85 |
-| IMPLEMENTED BUT UNVERIFIED | 76 |
+| COMPLETE | 86 |
+| IMPLEMENTED BUT UNVERIFIED | 75 |
 | PARTIAL | 28 |
 | MISSING | 4 |
 | BROKEN | 0 |
 | BLOCKED | 7 |
 
-**Verified completion percentage:** 85 / 200 = **42.5%**
+**Verified completion percentage:** 86 / 200 = **43%**
 
 ### Assignment mandatory requirements completion
 
