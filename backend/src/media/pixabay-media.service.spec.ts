@@ -75,7 +75,7 @@ describe('PixabayMediaService', () => {
     expect(providerRequest).toHaveBeenCalledTimes(2);
   });
 
-  it('returns only portrait videos and rejects invalid search input', async () => {
+  it('prefers portrait videos and falls back to relevant landscape videos', async () => {
     const response = new Response(JSON.stringify({
       hits: [
         {
@@ -101,8 +101,15 @@ describe('PixabayMediaService', () => {
     await expect(service.searchPhotos('   ')).rejects.toBeInstanceOf(BadRequestException);
     const reels = await service.searchReels('travel', '12');
 
-    expect(reels).toHaveLength(1);
+    expect(reels).toHaveLength(2);
     expect(reels[0]).toMatchObject({
+      id: 12,
+      width: 1280,
+      height: 720,
+      creator: 'CityCreator',
+      thumbnailUrl: '/api/media/reels/12/thumbnail',
+    });
+    expect(reels[1]).toMatchObject({
       id: 13,
       width: 720,
       height: 1280,

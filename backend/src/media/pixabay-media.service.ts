@@ -125,9 +125,9 @@ export class PixabayMediaService {
         page: String(page),
       }),
     );
-    const portraitHits = hits.filter(hit => this.portraitRendition(hit) && this.isTravelRelated(hit.tags));
-    const selectedHits = portraitHits.length
-      ? portraitHits
+    const relevantHits = hits.filter(hit => this.videoRendition(hit) && this.isTravelRelated(hit.tags));
+    const selectedHits = relevantHits.length
+      ? relevantHits
       : (await this.cachedSearch<VideoHit>(`videos:travel:${perPage}:${page}`, () =>
         this.fetchPixabay<VideoHit>('/api/videos/', {
           q: 'travel',
@@ -137,11 +137,11 @@ export class PixabayMediaService {
           per_page: String(perPage),
           page: String(page),
         }),
-      )).filter(hit => this.portraitRendition(hit) && this.isTravelRelated(hit.tags));
+      )).filter(hit => this.videoRendition(hit) && this.isTravelRelated(hit.tags));
     await Promise.all(selectedHits.map(hit => this.persistVideoSource(hit)));
 
     return selectedHits.flatMap(hit => {
-      const rendition = this.portraitRendition(hit);
+      const rendition = this.videoRendition(hit);
       if (!rendition || !this.isPixabayUrl(rendition.url)) return [];
       return [{
         id: hit.id,
@@ -167,7 +167,7 @@ export class PixabayMediaService {
       if (this.isMissingFile(error)) throw new NotFoundException('Video thumbnail is not available');
       throw error;
     }
-    const rendition = this.portraitRendition(hit);
+    const rendition = this.videoRendition(hit);
     if (!rendition || !this.isPixabayUrl(rendition.thumbnail)) {
       throw new ServiceUnavailableException('The video thumbnail source is unavailable');
     }
@@ -299,20 +299,31 @@ export class PixabayMediaService {
   }
 
   private async persistVideoSource(hit: VideoHit): Promise<void> {
-    if (!Number.isInteger(hit.id) || !this.portraitRendition(hit)) return;
+    if (!Number.isInteger(hit.id) || !this.videoRendition(hit)) return;
     await mkdir(this.cacheDirectory, { recursive: true });
     await writeFile(this.videoMetadataPath(hit.id), JSON.stringify(hit));
   }
 
-  private portraitRendition(hit: VideoHit): VideoRendition | null {
-    const rendition = hit.videos?.medium ?? hit.videos?.small ?? hit.videos?.tiny ?? hit.videos?.large;
-    return rendition && rendition.height >= rendition.width ? rendition : null;
+  private videoRendition(hit: VideoHit): VideoRendition | null {
+    const renditions = [hit.videos?.medium, hit.videos?.small, hit.videos?.tiny, hit.videos?.large]
+      .filter((rendition): rendition is VideoRendition =>
+        Boolean(
+          rendition &&
+          Number.isFinite(rendition.width) &&
+          Number.isFinite(rendition.height) &&
+          rendition.width > 0 &&
+          rendition.height > 0 &&
+          this.isPixabayUrl(rendition.url) &&
+          this.isPixabayUrl(rendition.thumbnail),
+        ),
+      );
+    return renditions.find(rendition => rendition.height >= rendition.width) ?? renditions[0] ?? null;
   }
 
   private isTravelRelated(tags: string): boolean {
     const normalized = tags.toLowerCase();
     if (/\b(space|galaxy|universe|astronaut|rocket|moon)\b/.test(normalized)) return false;
-    return /\b(tourism|tourist|beach|coast|island|mountain|village|architecture|food|market|national park|waterfall|road|train|hotel|historic|culture|desert|landmark|country|resort|tropical|ocean|sea|cliff|scenic|hiking|trail|city|cityscape|street|temple|castle|monument|destination|sightseeing|road trip|backpacking|vacation)\b/.test(normalized);
+    return /\b(tourism|tourist|beach|coast|island|mountains?|village|architecture|food|market|national park|waterfall|road|train|hotel|historic|culture|desert|landmark|country|resort|tropical|ocean|sea|cliff|scenic|hiking|trail|city|cityscape|street|temple|castle|monument|destination|sightseeing|road trip|backpacking|vacation)\b/.test(normalized);
   }
 
   private validateQuery(query: string): string {
