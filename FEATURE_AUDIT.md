@@ -2,7 +2,7 @@
 
 ## Scope and method
 
-This update adds focused live verification to the prior feature audit. Two targeted fixes were made during verification: Pixabay reel selection now falls back to usable landscape videos, and cached favourites are synchronized when connectivity returns. No dependencies were installed, database migrations/resets were run, or Android builds performed. A temporary test account and test favourite were removed after verification.
+This update adds focused verification and fixes to the prior feature audit. Reel event transactions are now chunked, transient Prisma failures return retryable service-unavailable responses, and malformed legacy offline-event IDs are repaired before synchronization. Browser checks confirmed that live Pixabay fallback remains usable during Neon failures. No dependencies were installed, database migrations/resets were run, or Android builds performed.
 
 Status means:
 
@@ -19,10 +19,12 @@ Status means:
 - A read-only Prisma query succeeded. A temporary account verified registration, login, protected profile access, refresh-token rotation, logout revocation, and database-backed favourite add/read/remove. Web session restoration after a browser reload also succeeded. The test account was deleted.
 - A live Groq-backed TerraMind conversation returned a Japan-related response mentioning Tokyo. The temporary conversation was deleted.
 - Pixabay returned five real travel videos after the portrait-first/landscape-fallback fix. Expo Web rendered live Pixabay reels; in a visible, focused browser, the video element reported `paused=false` and its playback time advanced. A vertical feed transition from item 1 to item 2 was also observed.
-- When the personalized reel endpoint returned HTTP 500 (`Internal server error`), the UI explicitly reported that personalization was unavailable and displayed fresh Pixabay discoveries instead. This fallback is live-provider content, not a mock reel list.
+- After restarting the rebuilt backend, `/api/health`, `/api/countries`, and Expo Web returned HTTP 200. The authenticated reel page loaded and refreshed real `cdn.pixabay.com` video content. Neon errors P1001 and P2028 recurred; the feed now responds with retryable 503 errors, and the UI explicitly reports that personalized recommendations are temporarily unavailable while displaying live Pixabay discoveries.
+- The browser held 33 queued reel events with legacy non-UUID keys. On replay, the client repaired all 33 keys to UUIDs and retained the queue after the backend returned 503; interaction delivery and recommendation learning remain blocked by Neon.
+- A dark appearance selection persisted through a browser reload. The original light preference was restored and also persisted through reload.
 - Offline browser checks displayed the connection banner and cached country catalogue. An offline favourite was queued locally, a favourite sync request ran after reconnection, and the final API check confirmed the temporary Afghanistan favourite was removed.
-- Backend compilation succeeded and the focused Pixabay service tests passed (2/2). The full project test suite and Android builds were not rerun.
-- Neon connectivity is intermittent: basic queries and auth/favourite writes succeeded, while personalized feed transactions failed with Prisma `P1001`/`P2028` and the feed route returned 500. Do not treat successful liveness or individual writes as proof of stable database availability.
+- Backend build and type checks passed; the four focused Reel service tests and two client idempotency-key tests passed. The full project test suite and Android builds were not rerun.
+- Neon connectivity remains intermittent: P1001 and P2028 were reproduced in authenticated feed and interaction requests. The backend now returns 503 rather than 500 for these transient failures. A prior read-only query and account/favourite writes succeeded, but these do not establish stable connectivity.
 - Repeated 400 responses were present in browser console history, but their request URLs were not captured; they are not attributed to a specific feature.
 - A prior Git operation pushed 34 feature-oriented commits to `https://github.com/ShaliniBangamuwage/TerraQuest.git`. Repository visibility was not independently checked.
 - No credential values are reproduced in this report.
@@ -56,7 +58,7 @@ Status means:
 | Animations and transitions | PARTIAL | Basic press/progress effects exist; a consistent screen-transition/animation system was not established. |
 | Loading skeletons | PARTIAL | Loading states exist, but consistent skeleton coverage across the requested screens was not verified. |
 | Responsive mobile and desktop layouts | IMPLEMENTED BUT UNVERIFIED | Responsive styles and desktop navigation are present; a systematic viewport/browser-size matrix was not run. |
-| Persistent dark/light mode | IMPLEMENTED BUT UNVERIFIED | Profile/theme state persists locally and synchronizes through the account API; persistence and cross-device sync were not tested. |
+| Persistent dark/light mode | COMPLETE | In Expo Web, dark persisted through reload; the prior light choice was restored and also persisted. Cross-device sync was not tested. |
 | Feather icons and accessibility | IMPLEMENTED BUT UNVERIFIED | Feather icon usage and accessibility labels/roles exist; screen-reader and keyboard behavior were not audited. |
 
 ## 3. Navigation
@@ -186,7 +188,7 @@ Status means:
 | Travel relevance filtering | IMPLEMENTED BUT UNVERIFIED | Service filters travel tags and portrait renditions; no returned items were available to validate filtering. |
 | Infinite pagination | IMPLEMENTED BUT UNVERIFIED | Cursor/feed pagination and list-end loading exist; long-session exhaustion behavior was not retested. |
 | Automatic loading of additional reels | IMPLEMENTED BUT UNVERIFIED | Screen pagination hook exists; automatic retrieval of a second live page was not confirmed. |
-| Feed refresh | IMPLEMENTED BUT UNVERIFIED | Refresh endpoint and screen action exist; live refresh returned no verified content. |
+| Feed refresh | COMPLETE | The running Expo Web screen refreshed to live Pixabay video; when Neon failed, fresh-provider fallback remained available. |
 | Duplicate prevention | IMPLEMENTED BUT UNVERIFIED | Provider IDs, URL/session exclusion and server-side history are handled in feed code; duplicate-free multi-page behavior was not tested. |
 | Avoid recently watched reels | IMPLEMENTED BUT UNVERIFIED | Recent-view exclusion is implemented in `backend/src/reels/reels.service.ts`; DB-dependent behavior is blocked. |
 | Impression tracking | IMPLEMENTED BUT UNVERIFIED | Interaction batches support impressions; prior one-event acceptance does not isolate impression persistence. |
@@ -213,7 +215,7 @@ Status means:
 | Offline connection banner | COMPLETE | The browser displayed the offline banner during an induced offline transition. |
 | Automatic connectivity detection | COMPLETE | The browser detected offline and online transitions during the favourites/country checks. |
 | Automatic refresh on reconnect | COMPLETE | Country data refreshed after reconnection; cached favourites also reloaded for synchronization. |
-| Offline interaction queue | IMPLEMENTED BUT UNVERIFIED | Reel events can be queued locally; queued event contents/durability were not tested. |
+| Offline interaction queue | COMPLETE | Expo Web retained 33 pending reel events across reload and repaired their invalid legacy UUIDs before attempting synchronization. |
 | Synchronization after reconnect | COMPLETE | A queued web favourite triggered a sync request on reconnect and appeared in the live API result before cleanup. Reel-event queue synchronization remains unverified. |
 | Duplicate synchronization prevention | IMPLEMENTED BUT UNVERIFIED | Idempotency keys are implemented; duplicate replay behavior was not tested. |
 | Last updated information | IMPLEMENTED BUT UNVERIFIED | Cache timestamps/state are present; user-facing accuracy was not verified. |
@@ -231,7 +233,7 @@ Status means:
 | Edit profile | IMPLEMENTED BUT UNVERIFIED | Profile update endpoint/UI exist; persistence is blocked/unverified. |
 | Change password | IMPLEMENTED BUT UNVERIFIED | Profile form and `/users/me/password` endpoint exist; end-to-end change was not tested. |
 | Travel preferences | IMPLEMENTED BUT UNVERIFIED | Preferences UI/API exist; persisted personalization is blocked by Neon. |
-| Theme settings | IMPLEMENTED BUT UNVERIFIED | Theme preference control and local/server persistence code exist; cross-restart/account sync was not verified. |
+| Theme settings | COMPLETE | Dark and light selections were each observed persisting through a browser reload; cross-device synchronization was not tested. |
 | Notification preferences, if implemented | MISSING | No notification preference control was found. |
 | Watch history controls | IMPLEMENTED BUT UNVERIFIED | Profile exposes history and clear-history controls; account persistence is not verified. |
 | Reset personalization | IMPLEMENTED BUT UNVERIFIED | Reset recommendation endpoint/control exists; database effect could not be tested. |
@@ -244,14 +246,14 @@ Status means:
 | Feature | Status | Evidence and gap |
 |---|---|---|
 | NestJS backend | COMPLETE | Running backend answered `/api/health`; this verifies process liveness, not all routes. |
-| Neon PostgreSQL | PARTIAL | Read-only query and authenticated user/favourite writes succeeded, but intermittent `P1001`/`P2028` errors caused the personalized feed endpoint to return 500. |
+| Neon PostgreSQL | PARTIAL | A read-only query and prior authenticated writes succeeded, but P1001/P2028 recurred during feed and interaction requests. The API now returns retryable 503 responses; database availability remains unstable. |
 | Prisma ORM | COMPLETE | Live account, session, and favourite operations executed through Prisma; feed transaction stability remains unresolved. |
 | Database migrations | IMPLEMENTED BUT UNVERIFIED | Prisma migration files exist; no migration was applied during this audit. |
 | Persistent users and sessions | COMPLETE | Registration, login, refresh rotation, web reload restoration, and logout revocation succeeded against the database. |
 | User preferences | BLOCKED | Preference models and APIs exist; database writes are unavailable/unverified. |
 | Favourites and collections | PARTIAL | User-scoped favourites persisted and removed successfully; durable collections were not verified. |
 | Reel metadata | IMPLEMENTED BUT UNVERIFIED | Provider metadata persistence/cache code exists; database durability was not confirmed. |
-| Reel interactions and watch history | BLOCKED | Models and handlers exist; Neon outage blocks persisted interaction/history verification. |
+| Reel interactions and watch history | BLOCKED | Existing account history was visible, but this phase's queued interaction batch could not synchronize because Neon returned P2028; new persistence and learning effects remain unverified. |
 | AI conversation persistence | BLOCKED | Conversation persistence code exists; database outage blocks durable history verification. |
 | REST Countries proxy | COMPLETE | `/api/countries` returned HTTP 200 with a full-sized normalized response; Japan detail also returned HTTP 200. |
 | Pixabay proxy | COMPLETE | Live Pixabay retrieval returned real clips after portrait-first/landscape fallback; Expo Web played a provider-hosted video. |
@@ -308,14 +310,14 @@ Status means:
 
 | Status | Count |
 |---|---:|
-| COMPLETE | 53 |
-| IMPLEMENTED BUT UNVERIFIED | 105 |
+| COMPLETE | 57 |
+| IMPLEMENTED BUT UNVERIFIED | 101 |
 | PARTIAL | 27 |
 | MISSING | 8 |
 | BROKEN | 0 |
 | BLOCKED | 7 |
 
-**Verified completion percentage:** 53 / 200 = **26.5%**
+**Verified completion percentage:** 57 / 200 = **28.5%**
 
 ### Assignment mandatory requirements completion
 
@@ -325,7 +327,7 @@ The rubric identifies persistent theme as a **bonus**, not a compulsory requirem
 
 ## Remaining tasks, ordered by priority
 
-1. Stabilize Neon transactions and the personalized reel endpoint; then verify reel interactions, watch history, and recommendation learning.
+1. Stabilize Neon connectivity; then verify queued interaction persistence, watch history, and behavior-driven recommendation changes.
 2. Verify duplicate-free server pagination and replay/synchronization of queued reel events when Neon is stable.
 3. Confirm client automatic retry after an expired access token and test user isolation across separate accounts.
 4. Implement missing Atlas zoom/pan, country catalogue sorting/capital search, collection rename, and (if required) permitted, bounded offline video storage.
@@ -334,7 +336,7 @@ The rubric identifies persistent theme as a **bonus**, not a compulsory requirem
 
 ## External blockers and limitations
 
-- **Neon PostgreSQL:** intermittent `P1001`/`P2028` errors block reliable personalized feed transactions. Other live database queries and account/favourite writes succeeded; `/api/health` remains liveness-only.
+- **Neon PostgreSQL:** intermittent `P1001`/`P2028` errors still block personalized feed requests and queued interaction synchronization. The application falls back to live Pixabay content and reports personalization unavailable; `/api/health` only confirms process liveness.
 - **Pixabay:** live retrieval and real playback succeeded after landscape fallback; external provider availability/rate limits may still vary.
 - **Groq:** a live provider response succeeded; broader recommendation accuracy and durable chat history remain unverified.
 - **Device verification:** physical Android behavior and native SecureStore/SQLite paths were not tested.
