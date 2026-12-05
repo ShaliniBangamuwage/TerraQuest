@@ -119,6 +119,7 @@ export function HomeScreen({ navigation }: TabProps<'Explore'>) {
   const { width } = useWindowDimensions();
   const layout = getLayout(width);
   const [offline, setOffline] = useState(false);
+  const [dayIndex, setDayIndex] = useState(0);
   const { openAssistant } = useTerraMindAssistant();
 
   useEffect(() => {
@@ -136,7 +137,18 @@ export function HomeScreen({ navigation }: TabProps<'Explore'>) {
     return () => subscription.remove();
   }, [dispatch]);
 
-  const featured = items.find(country => country.cca3 === 'JPN') ?? items[0];
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    const updateDayIndex = () => {
+      const now = Date.now();
+      setDayIndex(Math.floor(now / 86_400_000));
+      timer = setTimeout(updateDayIndex, 86_400_000 - (now % 86_400_000));
+    };
+    timer = setTimeout(updateDayIndex, 0);
+    return () => clearTimeout(timer);
+  }, []);
+
+  const featured = items.length ? items[dayIndex % items.length] : undefined;
   const displayName = auth.user?.fullName.split(' ')[0] || 'Explorer';
   const popular = ['JPN', 'ITA', 'NZL']
     .map(code => items.find(country => country.cca3 === code))
@@ -196,7 +208,7 @@ export function HomeScreen({ navigation }: TabProps<'Explore'>) {
                 <View style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(6,12,10,0.2)' }} />
                 <View style={{ position: 'absolute', top: spacing[16], left: spacing[16], borderRadius: radii[8], paddingHorizontal: spacing[12], paddingVertical: spacing[8], backgroundColor: 'rgba(9,13,11,0.74)', flexDirection: 'row', alignItems: 'center', gap: 7 }}>
                   <Feather name="star" size={13} color={colors.accent} />
-                  <Text style={{ color: '#FFFFFF', fontFamily: typography.mono, fontWeight: '700', fontSize: 10, letterSpacing: 0.8 }}>THE EDITOR&apos;S PICK</Text>
+                  <Text style={{ color: '#FFFFFF', fontFamily: typography.mono, fontWeight: '700', fontSize: 10, letterSpacing: 0.8 }}>DESTINATION OF THE DAY</Text>
                 </View>
                 <View style={{ position: 'absolute', left: spacing[20], right: spacing[20], bottom: spacing[20], gap: 7 }}>
                   <Text style={{ color: colors.accent, fontFamily: typography.mono, fontSize: 11, letterSpacing: 1.2 }}>{featured.region?.toUpperCase() ?? 'A WORLD TO DISCOVER'}  /  {featured.cca3}</Text>
@@ -303,11 +315,19 @@ export function ExploreScreen({ navigation }: NativeStackScreenProps<RootStackPa
   const { colors, spacing, typography, radii } = useTheme();
   const [query, setQuery] = useState('');
   const [region, setRegion] = useState('All');
+  const [subregion, setSubregion] = useState('All');
   const [sortBy, setSortBy] = useState<'name' | 'population' | 'area'>('name');
   const [interestError, setInterestError] = useState<string | null>(null);
   const { width } = useWindowDimensions();
   const layout = getLayout(width);
   const regions = ['All', 'Africa', 'Americas', 'Asia', 'Europe', 'Oceania'];
+  const subregions = useMemo(() => [
+    'All',
+    ...Array.from(new Set(items
+      .filter(country => region === 'All' || country.region === region)
+      .map(country => country.subregion)
+      .filter((value): value is string => Boolean(value)))).sort(),
+  ], [items, region]);
 
   useEffect(() => {
     void dispatch(loadCachedCountries());
@@ -327,6 +347,7 @@ export function ExploreScreen({ navigation }: NativeStackScreenProps<RootStackPa
   const filtered = useMemo(() => items
     .filter(country =>
       (region === 'All' || country.region === region) &&
+      (subregion === 'All' || country.subregion === subregion) &&
       [country.name.common, country.name.official, ...(country.capital ?? [])]
         .some(value => value.toLowerCase().includes(query.trim().toLowerCase())),
     )
@@ -334,7 +355,7 @@ export function ExploreScreen({ navigation }: NativeStackScreenProps<RootStackPa
       if (sortBy === 'population') return (right.population ?? 0) - (left.population ?? 0);
       if (sortBy === 'area') return (right.area ?? 0) - (left.area ?? 0);
       return left.name.common.localeCompare(right.name.common);
-    }), [items, query, region, sortBy]);
+    }), [items, query, region, sortBy, subregion]);
 
   return (
     <View style={{ flex: 1, width: '100%', maxWidth: layout.contentMaxWidth, alignSelf: 'center', backgroundColor: colors.background, paddingTop: layout.isDesktop ? 32 : 20 }}>
@@ -365,15 +386,32 @@ export function ExploreScreen({ navigation }: NativeStackScreenProps<RootStackPa
         </View>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
           {regions.map(value => (
-            <Pressable key={value} onPress={() => {
+            <Pressable
+              key={value}
+              accessibilityRole="button"
+              accessibilityLabel={`Filter region: ${value}`}
+              accessibilityState={{ selected: region === value }}
+              onPress={() => {
               setRegion(value);
+              setSubregion('All');
               if (value !== 'All' && searchUserId) void trackTravelInterest(searchUserId, 'ATLAS_REGION', { region: value })
                 .catch(error => setInterestError(error instanceof Error ? error.message : 'Region interest sync failed.'));
-            }} style={{ height: 40, borderRadius: radii.pill, borderWidth: 1, borderColor: region === value ? colors.accent : colors.border, backgroundColor: region === value ? colors.accent : colors.surface, paddingHorizontal: 16, justifyContent: 'center' }}>
+              }}
+              style={{ height: 40, borderRadius: radii.pill, borderWidth: 1, borderColor: region === value ? colors.accent : colors.border, backgroundColor: region === value ? colors.accent : colors.surface, paddingHorizontal: 16, justifyContent: 'center' }}
+            >
               <Text style={{ color: region === value ? colors.onAccent : colors.text, fontWeight: '700' }}>{value}</Text>
             </Pressable>
           ))}
         </ScrollView>
+        {subregions.length > 1 ? (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }} accessibilityLabel="Filter by subregion">
+            {subregions.map(value => (
+              <Pressable key={value} accessibilityRole="button" accessibilityLabel={`Filter subregion: ${value}`} accessibilityState={{ selected: subregion === value }} onPress={() => setSubregion(value)} style={{ minHeight: 36, borderRadius: radii.pill, borderWidth: 1, borderColor: subregion === value ? colors.accent : colors.border, backgroundColor: subregion === value ? colors.accentSoft : colors.surface, paddingHorizontal: 12, justifyContent: 'center' }}>
+                <Text style={{ color: subregion === value ? colors.accent : colors.text, fontSize: 12, fontWeight: '700' }}>{value}</Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+        ) : null}
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <Text style={{ color: colors.secondary, fontSize: 12 }}>Sort:</Text>
           {(['name', 'population', 'area'] as const).map(value => (
@@ -404,7 +442,7 @@ export function ExploreScreen({ navigation }: NativeStackScreenProps<RootStackPa
             <Text style={{ color: colors.secondary, textAlign: 'center', marginTop: spacing[8], lineHeight: 21 }}>Try another country or capital, or widen your region filters.</Text>
             <Pressable
               accessibilityRole="button"
-              onPress={() => { setQuery(''); setRegion('All'); }}
+              onPress={() => { setQuery(''); setRegion('All'); setSubregion('All'); }}
               style={{ minHeight: 48, justifyContent: 'center', marginTop: spacing[16], paddingHorizontal: spacing[16], borderRadius: radii[14], backgroundColor: colors.accent }}
             >
               <Text style={{ color: colors.onAccent, fontWeight: '700' }}>Reset the atlas</Text>

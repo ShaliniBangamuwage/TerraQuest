@@ -184,6 +184,7 @@ export function CountryDetailsScreen({
     ['Languages', languageList],
     ['Currencies', currencyList],
     ['Time zones', country.timezones?.join(', ') ?? 'Not available'],
+    ['Coordinates', country.latlng?.length === 2 ? `${country.latlng[0].toFixed(4)}°, ${country.latlng[1].toFixed(4)}°` : 'Not available'],
     ['Calling codes', country.idd?.root
       ? `${country.idd.root}${country.idd.suffixes?.length === 1 ? country.idd.suffixes[0] : ''}`
       : 'Not available'],
