@@ -1,10 +1,10 @@
-import { Body, Controller, Delete, Get, Param, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { IsUUID } from 'class-validator';
 import type { Request } from 'express';
 import { AuthGuard, getAuthenticatedUser } from '../auth/auth.guard';
 import type { AuthenticatedUser } from '../auth/auth.types';
-import { CollectionItemDto, CreateCollectionDto, FavouriteDto } from './personal-data.dto';
+import { CollectionItemDto, CreateCollectionDto, FavouriteDto, UpdateCollectionDto } from './personal-data.dto';
 import { PersonalDataService } from './personal-data.service';
 
 class CollectionIdParam {
@@ -44,6 +44,15 @@ export class PersonalDataController {
   @Post('collections')
   createCollection(@Req() request: UserRequest, @Body() dto: CreateCollectionDto) {
     return this.data.createCollection(getAuthenticatedUser(request).id, dto);
+  }
+
+  @Patch('collections/:collectionId')
+  renameCollection(
+    @Req() request: UserRequest,
+    @Param() params: CollectionIdParam,
+    @Body() dto: UpdateCollectionDto,
+  ) {
+    return this.data.renameCollection(getAuthenticatedUser(request).id, params.collectionId, dto);
   }
 
   @Post('collections/:collectionId/items')

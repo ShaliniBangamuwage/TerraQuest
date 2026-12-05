@@ -151,6 +151,7 @@ export type CountryCollection = {
   name: string;
   countryCodes: string[];
   pendingRemovedCodes?: string[];
+  pendingName?: string | undefined;
   updatedAt: string;
 };
 

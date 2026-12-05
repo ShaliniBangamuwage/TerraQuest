@@ -109,14 +109,15 @@ export async function readCollections(ownerId: string): Promise<CountryCollectio
   return rows.map(row => {
     const stored: unknown = JSON.parse(row.country_codes);
     const state = Array.isArray(stored)
-      ? { countryCodes: stored as string[], pendingRemovedCodes: [] as string[] }
-      : stored as { countryCodes: string[]; pendingRemovedCodes?: string[] };
+      ? { countryCodes: stored as string[], pendingRemovedCodes: [] as string[], pendingName: undefined }
+      : stored as { countryCodes: string[]; pendingRemovedCodes?: string[]; pendingName?: string };
     return {
       id: row.id,
       ...(row.remote_id ? { remoteId: row.remote_id } : {}),
       name: row.name,
       countryCodes: state.countryCodes,
       pendingRemovedCodes: state.pendingRemovedCodes ?? [],
+      pendingName: state.pendingName,
       updatedAt: row.updated_at,
     };
   });
@@ -132,6 +133,7 @@ export async function saveCollection(collection: CountryCollection): Promise<voi
     JSON.stringify({
       countryCodes: collection.countryCodes,
       pendingRemovedCodes: collection.pendingRemovedCodes ?? [],
+      pendingName: collection.pendingName,
     }),
     collection.updatedAt,
   );

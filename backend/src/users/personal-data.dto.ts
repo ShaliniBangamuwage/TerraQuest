@@ -17,4 +17,6 @@ export class CreateCollectionDto {
   name!: string;
 }
 
+export class UpdateCollectionDto extends CreateCollectionDto {}
+
 export class CollectionItemDto extends FavouriteDto {}

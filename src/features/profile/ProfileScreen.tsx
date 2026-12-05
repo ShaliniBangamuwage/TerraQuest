@@ -6,7 +6,7 @@ import type { AppTabParamList } from '../../navigation/types';
 import { useAppDispatch, useAppSelector } from '../../app/hooks';
 import { setThemePreference, type ThemePreference } from '../../app/preferencesSlice';
 import { clearAuthenticatedUser, logout, updateAuthenticatedUser } from '../auth/authSlice';
-import { createCollection, loadCollections, removeCollection } from '../collections/collectionsSlice';
+import { createCollection, loadCollections, removeCollection, renameCollection } from '../collections/collectionsSlice';
 import { AppButton } from '../../shared/components/AppButton';
 import { authenticatedJson, cacheAuthenticatedUser, clearCachedAuthenticatedUser } from '../../services/api/backendApi';
 import {
@@ -39,6 +39,8 @@ export function ProfileScreen(_props: BottomTabScreenProps<AppTabParamList, 'Pro
   const layout = getLayout(width);
   const [storedTheme, setStoredTheme] = useState<ThemePreference>(preference);
   const [collectionName, setCollectionName] = useState('');
+  const [renamingCollectionId, setRenamingCollectionId] = useState<string | null>(null);
+  const [renamedCollectionName, setRenamedCollectionName] = useState('');
   const [creatingCollection, setCreatingCollection] = useState(false);
   const creatingCollectionRef = useRef(false);
   const [logoutError, setLogoutError] = useState<string | null>(null);
@@ -115,6 +117,17 @@ export function ProfileScreen(_props: BottomTabScreenProps<AppTabParamList, 'Pro
     }).finally(() => {
       creatingCollectionRef.current = false;
       setCreatingCollection(false);
+    });
+  }
+
+  function startCollectionRename(id: string, name: string) {
+    setRenamingCollectionId(id);
+    setRenamedCollectionName(name);
+  }
+
+  function saveCollectionRename(id: string) {
+    void dispatch(renameCollection({ id, name: renamedCollectionName })).then(result => {
+      if (renameCollection.fulfilled.match(result)) setRenamingCollectionId(null);
     });
   }
 
@@ -445,11 +458,35 @@ export function ProfileScreen(_props: BottomTabScreenProps<AppTabParamList, 'Pro
         {collections.items.length === 0 ? (
           <Text style={{ color: colors.secondary }}>Create a collection, then save countries from their detail pages.</Text>
         ) : collections.items.map(collection => (
-          <View key={collection.id} style={{ minHeight: 60, borderRadius: radii[12], backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, paddingHorizontal: spacing[16], flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-            <View>
-              <Text style={{ color: colors.text, fontWeight: '700' }}>{collection.name}</Text>
+          <View key={collection.id} style={{ minHeight: 60, borderRadius: radii[12], backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, paddingHorizontal: spacing[16], flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing[12] }}>
+            <View style={{ flex: 1 }}>
+              {renamingCollectionId === collection.id ? (
+                <TextInput
+                  accessibilityLabel={`Rename ${collection.name}`}
+                  value={renamedCollectionName}
+                  onChangeText={setRenamedCollectionName}
+                  onSubmitEditing={() => saveCollectionRename(collection.id)}
+                  placeholder="Collection name"
+                  placeholderTextColor={colors.secondary}
+                  style={{ minHeight: 40, color: colors.text, borderBottomWidth: 1, borderBottomColor: colors.accent }}
+                />
+              ) : <Text style={{ color: colors.text, fontWeight: '700' }}>{collection.name}</Text>}
               <Text style={{ color: colors.secondary, fontSize: 12 }}>{collection.countryCodes.length} destinations</Text>
             </View>
+            {renamingCollectionId === collection.id ? (
+              <>
+                <Pressable accessibilityRole="button" accessibilityLabel={`Save ${collection.name} name`} onPress={() => saveCollectionRename(collection.id)} style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}>
+                  <Text style={{ color: colors.accent }}>Save</Text>
+                </Pressable>
+                <Pressable accessibilityRole="button" accessibilityLabel="Cancel collection rename" onPress={() => setRenamingCollectionId(null)} style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}>
+                  <Text style={{ color: colors.secondary }}>Cancel</Text>
+                </Pressable>
+              </>
+            ) : (
+              <Pressable accessibilityRole="button" accessibilityLabel={`Rename ${collection.name}`} onPress={() => startCollectionRename(collection.id, collection.name)} style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}>
+                <Text style={{ color: colors.accent }}>Rename</Text>
+              </Pressable>
+            )}
             <Pressable accessibilityRole="button" accessibilityLabel={`Delete ${collection.name}`} onPress={() => void dispatch(removeCollection(collection.id))} style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}>
               <Text style={{ color: colors.error }}>Delete</Text>
             </Pressable>

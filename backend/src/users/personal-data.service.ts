@@ -1,7 +1,7 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import type { CreateCollectionDto, FavouriteDto } from './personal-data.dto';
+import type { CreateCollectionDto, FavouriteDto, UpdateCollectionDto } from './personal-data.dto';
 
 @Injectable()
 export class PersonalDataService {
@@ -41,6 +41,26 @@ export class PersonalDataService {
     try {
       return await this.prisma.collection.create({
         data: { userId, name: dto.name.trim() },
+        include: { items: true },
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        throw new ConflictException('A collection with this name already exists');
+      }
+      throw error;
+    }
+  }
+
+  async renameCollection(userId: string, collectionId: string, dto: UpdateCollectionDto) {
+    const collection = await this.prisma.collection.findFirst({
+      where: { id: collectionId, userId },
+      select: { id: true },
+    });
+    if (!collection) throw new NotFoundException('Collection is unavailable');
+    try {
+      return await this.prisma.collection.update({
+        where: { id: collectionId },
+        data: { name: dto.name.trim() },
         include: { items: true },
       });
     } catch (error) {

@@ -8,7 +8,7 @@ describe('PersonalDataService ownership', () => {
   let service: PersonalDataService;
   const prisma = {
     favourite: { findMany: jest.fn() },
-    collection: { findFirst: jest.fn() },
+    collection: { findFirst: jest.fn(), update: jest.fn() },
     collectionItem: { upsert: jest.fn() },
   };
 
@@ -47,5 +47,30 @@ describe('PersonalDataService ownership', () => {
       where: { id: 'collection-one', userId: 'user-two' },
     });
     expect(prisma.collectionItem.upsert).not.toHaveBeenCalled();
+  });
+
+  it('renames only a collection owned by the authenticated user', async () => {
+    prisma.collection.findFirst.mockResolvedValue({ id: 'collection-one' });
+    prisma.collection.update.mockResolvedValue({ id: 'collection-one', name: 'Japan trip', items: [] });
+
+    await expect(service.renameCollection('user-one', 'collection-one', { name: '  Japan trip  ' }))
+      .resolves.toEqual({ id: 'collection-one', name: 'Japan trip', items: [] });
+    expect(prisma.collection.findFirst).toHaveBeenCalledWith({
+      where: { id: 'collection-one', userId: 'user-one' },
+      select: { id: true },
+    });
+    expect(prisma.collection.update).toHaveBeenCalledWith({
+      where: { id: 'collection-one' },
+      data: { name: 'Japan trip' },
+      include: { items: true },
+    });
+  });
+
+  it('does not rename a collection owned by another user', async () => {
+    prisma.collection.findFirst.mockResolvedValue(null);
+
+    await expect(service.renameCollection('user-two', 'collection-one', { name: 'Japan trip' }))
+      .rejects.toBeInstanceOf(NotFoundException);
+    expect(prisma.collection.update).not.toHaveBeenCalled();
   });
 });

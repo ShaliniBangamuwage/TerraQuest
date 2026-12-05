@@ -40,7 +40,7 @@ async function syncLocalCollection(
         method: 'POST',
         body: JSON.stringify({ name: current.name }),
       });
-      current = { ...current, remoteId: created.id };
+      current = { ...current, remoteId: created.id, pendingName: undefined };
       await saveCollection(current);
     }
 
@@ -102,6 +102,20 @@ export const loadCollections = createAsyncThunk(
           pendingRemovedCodes: [],
           updatedAt: new Date().toISOString(),
         };
+        let resolvedName = remoteCollection.name;
+        if (current.pendingName) {
+          try {
+            resolvedName = current.pendingName;
+            await authenticatedJson(`/users/me/collections/${remoteCollection.id}`, {
+              method: 'PATCH',
+              body: JSON.stringify({ name: current.pendingName }),
+            });
+            current = { ...current, name: resolvedName, pendingName: undefined };
+          } catch {
+            resolvedName = current.name;
+            syncError = 'Some collection renames remain queued for the next sync.';
+          }
+        }
         const remoteCodes = new Set(remoteCollection.items.map(item => item.countryCode));
         const pending = new Set(current.pendingRemovedCodes ?? []);
         for (const code of pending) {
@@ -136,7 +150,7 @@ export const loadCollections = createAsyncThunk(
         }
         const updated: CountryCollection = {
           ...current,
-          name: remoteCollection.name,
+          name: current.pendingName ? current.name : resolvedName,
           remoteId: remoteCollection.id,
           countryCodes: [...new Set([...remoteCodes, ...current.countryCodes])].filter(code => !pending.has(code)),
           pendingRemovedCodes: [...pending],
@@ -191,6 +205,49 @@ export const createCollection = createAsyncThunk(
     }
     collection = synced.collection;
     return { collection, syncError: synced.error };
+  },
+);
+
+export const renameCollection = createAsyncThunk(
+  'collections/rename',
+  async (
+    { id, name }: { id: string; name: string },
+    { getState, rejectWithValue },
+  ) => {
+    const cleanName = name.trim();
+    const root = getState() as CollectionsRootState;
+    const ownerId = root.auth.user?.id;
+    const collection = root.collections.items.find(item => item.id === id);
+    if (!ownerId || !collection || !id.startsWith(`${ownerId}:`)) {
+      return rejectWithValue('Collection is no longer available');
+    }
+    if (!cleanName) return rejectWithValue('Give your collection a name');
+    if (root.collections.items.some(item => item.id !== id && item.name.toLowerCase() === cleanName.toLowerCase())) {
+      return rejectWithValue('A collection with that name already exists');
+    }
+
+    let updated: CountryCollection = {
+      ...collection,
+      name: cleanName,
+      pendingName: collection.remoteId ? cleanName : undefined,
+      updatedAt: new Date().toISOString(),
+    };
+    await saveCollection(updated);
+    if (!collection.remoteId) return { collection: updated, syncError: null };
+    try {
+      await authenticatedJson(`/users/me/collections/${collection.remoteId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ name: cleanName }),
+      });
+      updated = { ...updated, pendingName: undefined };
+      await saveCollection(updated);
+      return { collection: updated, syncError: null };
+    } catch (error) {
+      return {
+        collection: updated,
+        syncError: error instanceof Error ? error.message : 'Collection renamed locally; server sync failed.',
+      };
+    }
   },
 );
 
@@ -290,6 +347,12 @@ const collectionsSlice = createSlice({
         state.error = null;
       })
       .addCase(createCollection.rejected, (state, action) => { state.error = String(action.payload ?? action.error.message ?? 'Unable to create collection'); })
+      .addCase(renameCollection.fulfilled, (state, action) => {
+        state.items = state.items.map(item => item.id === action.payload.collection.id ? action.payload.collection : item);
+        state.syncError = action.payload.syncError;
+        state.error = null;
+      })
+      .addCase(renameCollection.rejected, (state, action) => { state.error = String(action.payload ?? 'Unable to rename collection'); })
       .addCase(toggleCollectionCountry.fulfilled, (state, action) => {
         state.items = state.items.map(item => item.id === action.payload.collection.id ? action.payload.collection : item);
         state.syncError = action.payload.syncError;
