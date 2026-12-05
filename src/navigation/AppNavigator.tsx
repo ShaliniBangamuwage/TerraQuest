@@ -7,8 +7,10 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { StatusBar } from 'expo-status-bar';
 import { Image, Pressable, ScrollView, useWindowDimensions, View, Text } from 'react-native';
+import * as Network from 'expo-network';
 import { useAppDispatch, useAppSelector } from '../app/hooks';
 import { restoreSession } from '../features/auth/authSlice';
+import { loadFavourites } from '../features/favourites/favouritesSlice';
 import { setThemePreference } from '../app/preferencesSlice';
 import { LoginScreen, RegisterScreen, WelcomeScreen } from '../features/auth/AuthScreens';
 import { ExploreScreen, HomeScreen } from '../features/discovery/DiscoveryScreens';
@@ -214,6 +216,27 @@ export default function AppNavigator() {
   useEffect(() => {
     void dispatch(restoreSession());
   }, [dispatch]);
+
+  useEffect(() => {
+    if (!user?.id) return;
+    let initialized = false;
+    let wasOffline = false;
+    void Network.getNetworkStateAsync()
+      .then(state => {
+        wasOffline = state.isConnected === false;
+        initialized = true;
+      })
+      .catch(error => {
+        initialized = true;
+        if (__DEV__) console.warn('Could not read network state for favourite synchronization:', error);
+      });
+    const subscription = Network.addNetworkStateListener(state => {
+      const isOffline = state.isConnected !== true;
+      if (initialized && wasOffline && !isOffline) void dispatch(loadFavourites());
+      wasOffline = isOffline;
+    });
+    return () => subscription.remove();
+  }, [dispatch, user?.id]);
 
   useEffect(() => {
     let active = true;
