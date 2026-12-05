@@ -1,13 +1,15 @@
 import {
   BadRequestException,
   Injectable,
+  Logger,
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { ReelInteractionType, type Prisma } from '@prisma/client';
+import { ReelInteractionType, type Prisma, type Reel } from '@prisma/client';
 import { randomInt, randomUUID } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../prisma/prisma.service';
+import { getTransientPrismaCode } from '../prisma/is-transient-prisma-error';
 import { PixabayMediaService, type PixabayReel } from '../media/pixabay-media.service';
 import type {
   ReelFeedQueryDto,
@@ -20,6 +22,7 @@ const SESSION_TTL_MS = 2 * 60 * 60 * 1000;
 const RECENTLY_WATCHED_DAYS = 21;
 const INTEREST_HALF_LIFE_DAYS = 14;
 const FEED_PAGE_SIZE = 12;
+const INTERACTION_TRANSACTION_BATCH_SIZE = 5;
 const contextOnlyEvents = new Set<ReelInteractionType>([
   ReelInteractionType.COUNTRY_SEARCH,
   ReelInteractionType.COUNTRY_DETAIL,
@@ -71,6 +74,18 @@ type UserInterestMaps = {
   saved: Set<string>;
 };
 
+async function mapInBatches<T, R>(
+  values: T[],
+  batchSize: number,
+  operation: (value: T) => Promise<R>,
+): Promise<R[]> {
+  const results: R[] = [];
+  for (let offset = 0; offset < values.length; offset += batchSize) {
+    results.push(...await Promise.all(values.slice(offset, offset + batchSize).map(operation)));
+  }
+  return results;
+}
+
 const interactionWeights: Partial<Record<ReelInteractionType, number>> = {
   IMPRESSION: 0.1,
   WATCH_PROGRESS: 0.6,
@@ -108,6 +123,7 @@ const safeFallbackTopics = ['coastal travel', 'mountain travel', 'historic citie
 
 @Injectable()
 export class ReelsService {
+  private readonly logger = new Logger(ReelsService.name);
   private readonly personalizedWeight: number;
   private readonly relatedWeight: number;
   private readonly discoveryWeight: number;
@@ -128,6 +144,17 @@ export class ReelsService {
   }
 
   async getFeed(userId: string, query: ReelFeedQueryDto, refresh = false) {
+    try {
+      return await this.getPersonalizedFeed(userId, query, refresh);
+    } catch (error) {
+      const code = getTransientPrismaCode(error);
+      if (!code) throw error;
+      this.logger.warn(`Personalized feed database request failed (${code}); use live discovery fallback.`);
+      throw new ServiceUnavailableException('Personalized recommendations are temporarily unavailable.');
+    }
+  }
+
+  private async getPersonalizedFeed(userId: string, query: ReelFeedQueryDto, refresh: boolean) {
     const limit = query.limit ?? FEED_PAGE_SIZE;
     const cursor = refresh ? null : this.decodeCursor(query.cursor);
     const now = new Date();
@@ -209,7 +236,11 @@ export class ReelsService {
       }
       providerExhausted = false;
 
-      const reels = await Promise.all(candidates.map(candidate => this.persistProviderReel(candidate, candidateSeed)));
+      const reels = await mapInBatches(
+        candidates,
+        5,
+        candidate => this.persistProviderReel(candidate, candidateSeed),
+      );
       const fresh = reels.filter(reel => !deliveredIds.has(reel.id));
       const ranked = this.rankCandidates(fresh, interests, candidateSeed);
       for (const candidate of this.diversify(ranked)) {
@@ -230,9 +261,9 @@ export class ReelsService {
     const hasMore = deduplicated.length > 0 && !providerExhausted;
     const nextSeed = await this.buildSeed(userId, session.deliveredCount + deduplicated.length);
 
-    await this.prisma.$transaction(async tx => {
-      if (deduplicated.length) {
-        await tx.feedSessionItem.createMany({
+    const persistedPage = await this.prisma.$transaction(async tx => {
+      const inserted = deduplicated.length
+        ? await tx.feedSessionItem.createMany({
           data: deduplicated.map((item, index) => ({
             feedSessionId: session!.id,
             reelId: item.dbId,
@@ -240,30 +271,65 @@ export class ReelsService {
             position: session!.deliveredCount + index,
           })),
           skipDuplicates: true,
-        });
-      }
-      await tx.feedSession.update({
-        where: { id: session!.id },
-        data: {
-          deliveredCount: { increment: deduplicated.length },
-          providerPage: nextProviderPage,
-          hasMore,
-          query: nextSeed.query,
-          queryCountryCode: nextSeed.countryCode,
-          queryRegion: nextSeed.region,
-          queryCategory: nextSeed.category,
-          queryReason: nextSeed.reason,
-        },
+        })
+        : { count: 0 };
+      const items = await tx.feedSessionItem.findMany({
+        where: { feedSessionId: session!.id, page },
+        orderBy: { position: 'asc' },
+        include: { reel: true },
       });
+      const updatedSession = inserted.count > 0 || items.length === 0
+        ? await tx.feedSession.update({
+          where: { id: session!.id },
+          data: {
+            deliveredCount: { increment: inserted.count },
+            providerPage: nextProviderPage,
+            hasMore: items.length > 0 && hasMore,
+            query: nextSeed.query,
+            queryCountryCode: nextSeed.countryCode,
+            queryRegion: nextSeed.region,
+            queryCategory: nextSeed.category,
+            queryReason: nextSeed.reason,
+          },
+        })
+        : await tx.feedSession.findUniqueOrThrow({ where: { id: session!.id } });
+      return { items, session: updatedSession };
     });
 
-    return this.feedResponse(deduplicated.map(item => item.reel), session, page, limit, hasMore);
+    return this.feedResponse(
+      persistedPage.items.map(item => this.toReelView(item.reel, candidateSeed.reason)),
+      persistedPage.session,
+      page,
+      limit,
+    );
   }
 
   async recordEvents(userId: string, events: ReelInteractionDto[]) {
-    return this.prisma.$transaction(async tx => {
-      let recorded = 0;
-      for (const event of events) {
+    let recorded = 0;
+    for (let offset = 0; offset < events.length; offset += INTERACTION_TRANSACTION_BATCH_SIZE) {
+      const batch = events.slice(offset, offset + INTERACTION_TRANSACTION_BATCH_SIZE);
+      try {
+        recorded += await this.prisma.$transaction(
+          tx => this.recordEventBatch(tx, userId, batch),
+          { timeout: 15_000 },
+        );
+      } catch (error) {
+        const code = getTransientPrismaCode(error);
+        if (!code) throw error;
+        this.logger.warn(`Reel interaction batch failed (${code}); idempotent events can be retried.`);
+        throw new ServiceUnavailableException('Reel activity could not be saved yet. Queued activity will retry.');
+      }
+    }
+    return { accepted: recorded, received: events.length };
+  }
+
+  private async recordEventBatch(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    events: ReelInteractionDto[],
+  ): Promise<number> {
+    let recorded = 0;
+    for (const event of events) {
         const needsReel = !contextOnlyEvents.has(event.event);
         if (needsReel && !event.providerId) throw new BadRequestException('This interaction requires a reel ID');
 
@@ -359,13 +425,17 @@ export class ReelsService {
         const countryName = event.countryName ?? reel?.countryName;
         const region = event.region ?? reel?.region;
         const category = event.category ?? reel?.category ?? event.searchQuery;
-        const weight = interactionWeights[event.event] ?? 0;
+        const durationWeight = Math.min(event.watchDurationMs ?? 0, 30_000) / 10_000 * 0.6;
+        const weight = event.event === ReelInteractionType.WATCH_PROGRESS
+          ? durationWeight
+          : event.event === ReelInteractionType.WATCH_COMPLETE
+            ? (interactionWeights[event.event] ?? 0) + durationWeight
+            : interactionWeights[event.event] ?? 0;
         if (countryCode) await this.updateInterest(tx, 'country', userId, countryCode, weight, countryName ?? undefined);
         if (region) await this.updateInterest(tx, 'region', userId, region, weight);
         if (category) await this.updateInterest(tx, 'category', userId, category, weight);
-      }
-      return { accepted: recorded, received: events.length };
-    }, { timeout: 15_000 });
+    }
+    return recorded;
   }
 
   async listSaved(userId: string) {
@@ -676,7 +746,7 @@ export class ReelsService {
     return selected;
   }
 
-  private async persistProviderReel(provider: PixabayReel, seed: FeedSeed) {
+  private async persistProviderReel(provider: PixabayReel, seed: FeedSeed): Promise<Reel> {
     const providerId = String(provider.id);
     const tagText = provider.tags.join(' ').toLowerCase();
     const matchedCountry = seed.countryName && tagText.includes(seed.countryName.toLowerCase());
