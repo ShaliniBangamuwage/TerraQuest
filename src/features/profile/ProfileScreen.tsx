@@ -22,6 +22,7 @@ import {
   type ReelHistoryResponse,
 } from '../../services/api/reels';
 import { clearSessionCredentials } from '../../services/storage/secureSessionStorage';
+import { clearCachedCountries } from '../../services/repositories/countryRepository';
 import { useTheme } from '../../theme/ThemeProvider';
 import { BrandHeader, PixabayPhotoImage, ScreenIntro } from '../../shared/components/ExpeditionUI';
 import { getLayout } from '../../theme/tokens';
@@ -220,8 +221,11 @@ export function ProfileScreen(_props: BottomTabScreenProps<AppTabParamList, 'Pro
         key.startsWith('terraquest.pixabay.v1.') ||
         key === `terraquest.reels.feed-cache.v1.${ownerId}`,
       );
-      if (removable.length) await AsyncStorage.multiRemove(removable);
-      setReelSettingsError('Local image and reel metadata was cleared. No video files are stored for offline playback.');
+      await Promise.all([
+        clearCachedCountries(),
+        removable.length ? AsyncStorage.multiRemove(removable) : Promise.resolve(),
+      ]);
+      setReelSettingsError('Cached country data and media metadata were cleared. Favourites, collections and queued actions were kept.');
     } catch (error) {
       setReelSettingsError(error instanceof Error ? error.message : 'Local media metadata could not be cleared.');
     } finally {
@@ -428,7 +432,7 @@ export function ProfileScreen(_props: BottomTabScreenProps<AppTabParamList, 'Pro
             <AppButton label="Clear watch history" tone="surface" onPress={() => void clearHistory()} disabled={reelSettingsBusy || watchHistoryCount === 0} />
           </View>
           <AppButton label="Reset recommendations" tone="surface" onPress={() => void resetRecommendations()} disabled={reelSettingsBusy} />
-          <AppButton label="Clear local media metadata" tone="surface" onPress={() => void clearLocalMediaMetadata()} disabled={reelSettingsBusy} />
+          <AppButton label="Clear cached country and media data" tone="surface" onPress={() => void clearLocalMediaMetadata()} disabled={reelSettingsBusy} />
           {reelSettingsError ? <Text accessibilityRole="alert" style={{ color: colors.offline }}>{reelSettingsError}</Text> : null}
           <Text style={{ color: colors.muted, fontSize: 12 }}>
             Pixabay video files are not retained for offline playback; only reel details and queued actions are saved locally.

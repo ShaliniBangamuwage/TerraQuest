@@ -35,6 +35,15 @@ export async function writeCachedCountries(countries: CachedCountry[]): Promise<
   await db.closeAsync();
 }
 
+export async function clearCachedCountries(): Promise<void> {
+  const db = await SQLite.openDatabaseAsync('terraquest.db');
+  try {
+    await db.runAsync('DELETE FROM countries');
+  } finally {
+    await db.closeAsync();
+  }
+}
+
 function scopedKey(ownerId: string, value: string): string {
   return `${ownerId}:${value}`;
 }

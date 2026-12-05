@@ -61,6 +61,21 @@ export async function writeCachedCountries(countries: CachedCountry[]): Promise<
   });
 }
 
+export async function clearCachedCountries(): Promise<void> {
+  const db = await openDatabase();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const transaction = db.transaction('countries', 'readwrite');
+      transaction.objectStore('countries').clear();
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error ?? new Error('Unable to clear cached countries'));
+      transaction.onabort = () => reject(transaction.error ?? new Error('Country cache clearing was aborted'));
+    });
+  } finally {
+    db.close();
+  }
+}
+
 function scopedKey(ownerId: string, value: string): string {
   return `${ownerId}:${value}`;
 }
