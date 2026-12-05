@@ -25,7 +25,7 @@ The native SQLite database is initialized through `SQLiteProvider` and versioned
 Load local SQLite state first, determine connectivity, then refresh from REST Countries when possible. Validate and persist successful responses atomically, and preserve cached state when refresh fails. Store sufficient country snapshots with favourites so they remain usable after restart and cache refreshes.
 
 ## Navigation and presentation
-The typed root stack hosts the authenticated application tabs and country-detail route. Tabs cover Home, Explore, Map, Favourites, and Profile. The Neo-Expedition palette, spacing, shape, and typography tokens are centralized in `src/theme/tokens.ts`. Bundled display fonts are intentionally not claimed until licensed font files are added.
+The typed root stack separates authentication from the authenticated application. Its four tabs are Explore, TerraReels, Atlas, and Profile; country exploration, comparison, and details are stack routes. Favourites are reachable from the shared top-right header action, and TerraMind is available as a floating assistant with country/reel context. The Neo-Expedition palette, spacing, shape, and typography tokens are centralized in `src/theme/tokens.ts`. Bundled display fonts are intentionally not claimed until licensed font files are added.
 
 The theme preference supports system, light, and dark appearance and is persisted locally and to the authenticated account when the API is available.
 

@@ -69,6 +69,14 @@ See [docs/architecture.md](./docs/architecture.md), [docs/development-plan.md](.
 - Four-tab Explore / TerraReels / Atlas / Profile navigation with a persistent floating TerraMind assistant and country/reel context
 - Pixabay-backed, attributed destination photography and portrait travel videos; server-side 24-hour search caching and hosted image assets
 
+## Screenshots
+
+| Explore | Atlas |
+|---|---|
+| ![TerraQuest Explore screen](./docs/screenshots/explore.png) | ![TerraQuest Atlas screen](./docs/screenshots/atlas.png) |
+
+![Japan country details](./docs/screenshots/japan-details.png)
+
 ## Expo Go and native capabilities
 
 Expo SQLite and SecureStore are included in Expo Go. Standard secure key-value storage is supported; SecureStore's biometric `requireAuthentication` flow has Expo Go limitations and would need to be validated in a development build. No Android/Gradle build is required for the current workflow.

@@ -2,7 +2,7 @@
 
 ## Scope and method
 
-This follow-up implements four previously identified gaps without repeating the full audit: capital-name search, Atlas zoom/pan, collection rename, and a useful destination fallback for unmapped reels. Only those changed behaviors and focused checks were re-verified. No dependencies were installed, database migrations/resets run, or servers restarted.
+This follow-up continues the prior audit without rechecking completed rows. It adds dynamic destination-of-the-day selection, subregion filtering, visible country coordinates, cache clearing, corrected architecture/AI-usage documentation, and application screenshots. Only changed behaviors and focused checks were re-verified. No dependencies were installed, database migrations/resets run, or servers restarted.
 
 Status means:
 
@@ -35,6 +35,12 @@ Status means:
 - Collection rename is implemented in the profile UI, offline repository state, sync queue, and authenticated PATCH endpoint. The focused service test and backend type check passed, but database persistence could not be verified during this follow-up.
 - During the live browser check, reel-related requests returned intermittent 503 and 401 responses. No database or authentication troubleshooting was repeated.
 - A Japan detail screen rendered its flag, capital, region/subregion, population, area, language, currency, time zone, live Open-Meteo weather, and a JPY-to-USD conversion. The displayed local time is explicitly estimated from a UTC offset; the map control opens Google Maps rather than showing an embedded map.
+- The latest follow-up displayed a live-catalogue destination-of-the-day card and verified the Asia/Southern Asia filters (50 and 9 results respectively); the screen exposes subregion controls with accessible roles, labels and selected state.
+- Japan details displayed its country coordinates (`36.0000°, 138.0000°`). Profile cache clearing now removes cached country records and local media/feed metadata while explicitly preserving favourites, collections and queued actions; this was code-reviewed but not destructively exercised against the user's live data.
+- Frontend `npm run typecheck` and ESLint on all changed frontend files passed. An initial lint run caught a render-time `Date.now()` call; daily index calculation was moved to a cleaned-up timer effect, then both checks passed.
+- Three cropped Expo Web screenshots are checked into the project tree under `docs/screenshots/` and linked from the README. A desktop sidebar was observed at a wide browser CSS viewport; the screenshots document narrow/web app screens rather than a full desktop layout.
+- The navigation section in `docs/architecture.md` now documents the current four tabs, header Favourites action, and floating TerraMind assistant. `AI_USAGE.md` describes the recent corrections and the actual validation limits.
+- Pixabay's terms page returned HTTP 403, so permission for offline video-file retention remains unconfirmed and no offline video cache was added.
 - A live reel displayed creator/Pixabay attribution. The earlier audit found the unmapped destination action disabled; the follow-up enabled it and verified that it opens CountryExplorer.
 - Targeted auth-validation, offline-assistant, and offline-cache tests passed (8/8). ESLint exited successfully with two warnings in `src/services/api/reels.test.ts`. Existing focused Reel tests/type checks passed in the previous verification phase; no full suite was run.
 - A browser fetch confirmed the GitHub repository is public. `.gitignore` excludes environment files, dependencies, build outputs, and caches. Documentation contains multiple explicit technical choices, but `docs/architecture.md` still describes a five-tab layout.
@@ -85,7 +91,7 @@ Status means:
 | Typed navigation | COMPLETE | Typed route definitions compiled in the successful frontend type check; the audit does not claim additional route behavior beyond the previously verified navigation flows. |
 | Separate authentication flow | IMPLEMENTED BUT UNVERIFIED | Auth and app navigation are separated in `src/navigation/AppNavigator.tsx`; signed-out route transitions were not freshly tested. |
 | Correct back navigation | COMPLETE | Prior browser testing returned from nested country/favourites/comparison screens to the prior app screen. |
-| Desktop sidebar | IMPLEMENTED BUT UNVERIFIED | Desktop navigation layout is present in navigation code; desktop viewport behavior was not independently checked. |
+| Desktop sidebar | COMPLETE | The running app rendered a left sidebar and four-tab destinations at a wide browser CSS viewport; this was a targeted responsive check, not a full viewport matrix. |
 | Compliance with assignment-required navigation | COMPLETE | The running app presents the required four tabs, top-level Favourites access, and floating TerraMind. Some documentation still describes an older tab arrangement. |
 
 ## 4. Country Discovery
@@ -95,11 +101,11 @@ Status means:
 | Live REST Countries API | COMPLETE | Backend `/api/countries` returned HTTP 200 with 184,533 bytes of country data. |
 | Country catalogue | COMPLETE | The live list endpoint returned a full-sized response through `CountriesService.list()`. |
 | Real flags and destination photographs | PARTIAL | Country flag fields and Pixabay photo integration exist; the full catalogue/photo rendering path was not all rechecked, and provider limits have been observed. |
-| Featured destination | PARTIAL | Explore has a featured destination, but Japan is hardcoded rather than selected dynamically. |
-| Destination of the day | PARTIAL | A destination-of-day presentation exists; dynamic daily selection was not verified. |
+| Featured destination | COMPLETE | The featured country is selected from the live catalogue by UTC day; the Explore card displayed a current catalogue entry. |
+| Destination of the day | COMPLETE | The card is explicitly labelled “Destination of the Day” and rotates from the available catalogue based on UTC day. |
 | Popular destinations | PARTIAL | Curated country codes are used; popularity is not established from live user/provider data. |
 | Search by country and capital | COMPLETE | Searching for Tokyo in Expo Web returned only Japan (one result). |
-| Region and continent filters | PARTIAL | Asia filtering returned 20 countries and the rendered results were Asian; a separate secondary continent/subregion filter was not found. |
+| Region and continent filters | COMPLETE | Region and subregion controls are implemented; the browser showed 50 Asia results and 9 Southern Asia results, with accessible labels and selected state. |
 | Sorting | COMPLETE | Expo Web showed the expected first result for population (India), area within Asia (China), and name (Afghanistan). |
 | Pull-to-refresh | IMPLEMENTED BUT UNVERIFIED | Refresh action exists in country discovery; refresh behavior was not freshly tested. |
 | Loading, empty, error and retry states | IMPLEMENTED BUT UNVERIFIED | Redux state and screen error/retry branches exist; each state was not induced and verified. |
@@ -112,7 +118,7 @@ Status means:
 | Population and area | COMPLETE | The rendered Japan detail displayed population and area values. |
 | Region and subregion | COMPLETE | The rendered detail displayed Asia / Eastern Asia. |
 | Languages and currencies | COMPLETE | The rendered detail displayed Japanese and Japanese yen. |
-| Time zones and coordinates | PARTIAL | The detail displayed UTC+09:00 and uses country coordinates for weather; coordinates themselves are not shown in the detail UI. |
+| Time zones and coordinates | COMPLETE | Japan details displayed UTC+09:00 and the visible coordinates `36.0000°, 138.0000°`. |
 | Country map | PARTIAL | The detail offers an external Google Maps link, not an embedded country map. |
 | Current weather | COMPLETE | The Japan detail displayed live Open-Meteo conditions. |
 | Currency conversion | COMPLETE | The detail displayed a JPY-to-USD rate and calculated the default 1 JPY amount through the backend currency endpoint. |
@@ -233,7 +239,7 @@ Status means:
 | Offline AI fallback | IMPLEMENTED BUT UNVERIFIED | Local fallback is documented and coded; offline behavior was not induced. |
 | Actual offline playback of permitted cached reels | MISSING | Profile explicitly states Pixabay video files are not retained; offline metadata is not playable media. |
 | Bounded video cache management | MISSING | No bounded video-file cache/LRU eviction implementation was found. |
-| Clear cached data | PARTIAL | Profile clears local image/reel metadata, but there is no video cache to manage and full cached-data scope is not established. |
+| Clear cached data | PARTIAL | Profile clearing removes cached country records and media/feed metadata while retaining favourites, collections and queued actions. Video files are not retained; user data was not destructively cleared as a verification step. |
 
 ## 12. Profile and Settings
 
@@ -279,12 +285,12 @@ Status means:
 
 | Feature | Status | Evidence and gap |
 |---|---|---|
-| TypeScript | COMPLETE | Application/backend source is TypeScript; prior validation records a successful type check, though it was not rerun here. |
+| TypeScript | COMPLETE | Frontend `npm run typecheck` passed after the latest code changes. |
 | Redux Toolkit | IMPLEMENTED BUT UNVERIFIED | Feature slices use Redux Toolkit; behavior was not independently tested in this audit. |
 | Typed API responses | IMPLEMENTED BUT UNVERIFIED | API/service types are present; runtime payload validation coverage was not audited. |
 | Reusable service architecture | IMPLEMENTED BUT UNVERIFIED | API/repository/service layers exist; no architecture-wide quality test was run. |
-| ESLint | COMPLETE | `npm run lint` exited successfully; it reported two warnings in the reel API test file and no errors. |
-| Frontend type checking | COMPLETE | `tsc --noEmit` passed in the previous focused validation phase. |
+| ESLint | COMPLETE | ESLint passed for all changed frontend files after moving daily date calculation out of render; the full-project lint command was not repeated. |
+| Frontend type checking | COMPLETE | `npm run typecheck` (`tsc --noEmit`) passed after the latest code changes. |
 | Backend compilation | COMPLETE | Backend compilation succeeded after the focused reel-selection change. |
 | Minimum three meaningful automated tests | COMPLETE | Eight focused tests across auth validation, offline assistant, and offline-cache utilities passed in this audit. |
 | Authentication tests | PARTIAL | The two auth-validation tests passed; backend registration/session tests were not run in this audit. |
@@ -307,11 +313,11 @@ Status means:
 | No exposed credentials | COMPLETE | Earlier committed-file secret-pattern scan found no credential matches; local `.env` is ignored and not reproduced. |
 | README.md | IMPLEMENTED BUT UNVERIFIED | README exists with setup/environment guidance; instructions were not replayed end to end. |
 | Environment configuration examples | IMPLEMENTED BUT UNVERIFIED | Example/configuration guidance exists; variable completeness was not validated against every service. |
-| Application screenshots | MISSING | No submission screenshot set was found in the reviewed project inventory. |
-| Architecture documentation | PARTIAL | `docs/architecture.md` exists but still documents the obsolete five-tab layout. |
+| Application screenshots | COMPLETE | Cropped Explore, Atlas, and Japan-details Expo Web screenshots are stored in `docs/screenshots/` and linked from `README.md`. |
+| Architecture documentation | COMPLETE | `docs/architecture.md` now describes the actual four-tab navigation, stack routes, header Favourites action, and floating TerraMind. |
 | At least three key technical decisions | COMPLETE | The development plan and architecture document explain Expo migration, native storage choices, and backend proxy boundaries. |
 | `AI_USAGE.md` | COMPLETE | File exists and records AI assistance, corrections, validation claims, and limitations; some validation details are stale. |
-| Documentation of AI-generated code corrections | PARTIAL | `AI_USAGE.md` mentions correction work generally, but does not provide a complete change-by-change correction record. |
+| Documentation of AI-generated code corrections | PARTIAL | `AI_USAGE.md` records specific recent corrections and validation limitations; it is not a complete historical change-by-change ledger. |
 | Narrated demonstration video within three minutes | MISSING | No completed demonstration video was found; `docs/assignment-compliance.md` lists the demo as planned. |
 | Compliance with all original assignment requirements | PARTIAL | Compliance checklist exists but contains stale navigation/validation statements; multiple required features remain incomplete or unverified. |
 
@@ -321,14 +327,14 @@ Status means:
 
 | Status | Count |
 |---|---:|
-| COMPLETE | 76 |
-| IMPLEMENTED BUT UNVERIFIED | 77 |
-| PARTIAL | 33 |
-| MISSING | 5 |
+| COMPLETE | 85 |
+| IMPLEMENTED BUT UNVERIFIED | 76 |
+| PARTIAL | 28 |
+| MISSING | 4 |
 | BROKEN | 0 |
 | BLOCKED | 7 |
 
-**Verified completion percentage:** 78 / 200 = **39%**
+**Verified completion percentage:** 85 / 200 = **42.5%**
 
 ### Assignment mandatory requirements completion
 
@@ -345,12 +351,13 @@ The feature tables above enumerate every non-COMPLETE row; this checklist groups
 3. Verify collection rename persistence and the mapped-reel country-detail path once the API is healthy; verify the broader personalized-feed behavior without mutating real user data.
 4. Verify detail share/favourite actions, TerraMind contextual workflows, reel controls, cursor pagination, deduplication, and interaction synchronization without mutating real user data.
 5. Test native SecureStore/SQLite, offline access and permitted playback on a physical Android device.
-6. Reconcile stale architecture docs, add application screenshots and a narrated demo under three minutes, validate setup/env instructions, and remove the two ESLint warnings.
+6. Record the narrated demo under three minutes, validate setup/environment instructions, and maintain a complete AI-correction history.
 
 ## External blockers and limitations
 
 - **Neon PostgreSQL:** intermittent `P1001`/`P2028` errors still block personalized feed requests and queued interaction synchronization. The application falls back to live Pixabay content and reports personalization unavailable; `/api/health` only confirms process liveness.
 - **Pixabay:** live retrieval and real playback succeeded after landscape fallback; external provider availability/rate limits may still vary.
+- **Pixabay video retention:** the terms page could not be fetched (HTTP 403); offline video caching was skipped because provider permission could not be established.
 - **Groq:** a live provider response succeeded; broader recommendation accuracy and durable chat history remain unverified.
 - **Device verification:** physical Android behavior and native SecureStore/SQLite paths were not tested.
 - **Assignment source:** the original handout is unavailable in the workspace; only the project's checklist could be used for mandatory-completion scoring.

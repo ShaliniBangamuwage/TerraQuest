@@ -3,16 +3,16 @@
 ## Compulsory Requirements
 | Area | Requirement | Status | Evidence |
 |---|---|---|---|
-| Authentication | Persistent registration/login, validation, secure session storage | Implemented, requires configured API/database | NestJS auth module, Prisma users/refresh sessions, Expo SecureStore, web HttpOnly cookies |
-| Navigation | React Navigation auth and app flows, typed details parameters | Implemented | `src/navigation/AppNavigator.tsx` and typed route definitions |
-| API | REST Countries list/details, validation and retry states | Implemented | REST client, Redux cache and country detail flow |
-| State | Redux Toolkit, persistent favourites and collections | Implemented, sync requires configured API | account-scoped SQLite/IndexedDB repositories and `/users/me` API |
-| Offline | Cached list, persistent favourites, banner, reconnect refresh | Implemented | SQLite/IndexedDB repositories and Expo Network listener |
-| UI/UX | Neo-Expedition tokens, Feather icons, accessibility and responsive layouts | Implemented | `src/theme`, shared components and feature screens |
-| Code quality | Strict TypeScript, meaningful tests, lint | Pending final validation | root and backend TypeScript/Jest scripts |
-| Git/docs | Public repository, feature commits and documentation | Local Git initialized | project documentation |
+| Authentication | Persistent registration/login, validation, secure session storage | Implemented; native device behavior and full form validation remain unverified | NestJS auth module, Prisma users/refresh sessions, Expo SecureStore, web HttpOnly cookies; web session flow was exercised in the audit |
+| Navigation | React Navigation auth and app flows, typed details parameters | Implemented and browser-verified | `src/navigation/AppNavigator.tsx`, typed route definitions, four tabs, header Favourites action and floating TerraMind |
+| API | REST Countries list/details, validation and retry states | Implemented; all error/retry states were not induced | REST Countries proxy, Redux cache and country detail flow; live list and Japan detail returned successfully in the audit |
+| State | Redux Toolkit, persistent favourites and collections | Implemented; collection synchronization remains unverified during database outages | Account-scoped SQLite/IndexedDB repositories and `/users/me` API; authenticated favourites were persisted in the audit |
+| Offline | Cached list, persistent favourites, banner, reconnect refresh | Web behavior verified; native-device persistence remains unverified | SQLite/IndexedDB repositories, reconnect refresh and Expo Network listener |
+| UI/UX | Neo-Expedition tokens, Feather icons, accessibility and responsive layouts | Implemented; screen-reader behavior and a full viewport matrix remain unverified | `src/theme`, shared components and feature screens; visible subregion controls expose accessible roles, labels and selected state |
+| Code quality | Strict TypeScript, meaningful tests, lint | Frontend typecheck and changed-file lint passed on 5 Dec 2026; no full suite was run | Root TypeScript/ESLint scripts and focused test results in `FEATURE_AUDIT.md` |
+| Git/docs | Public repository, feature commits and documentation | Implemented; final submission demo remains outstanding | Public GitHub repository, `.gitignore`, README, architecture/compliance docs, `AI_USAGE.md`, and `docs/screenshots/` |
 | Demonstration | Maximum three-minute technical and feature walkthrough | Planned | `docs/demo-script.md` to be added |
-| TerraMind AI | Secure server-backed AI with offline recommendations | Implemented; live Groq requires configuration | authenticated NestJS `/api/ai/chat`, server-only Groq key, conversation persistence and labelled local fallback |
+| TerraMind AI | Secure server-backed AI with offline recommendations | Online Groq response verified; offline fallback and durable chat history remain unverified/blocked | Authenticated NestJS `/api/ai/chat`, server-only Groq key, conversation persistence and labelled local fallback |
 
 ## Bonus
 Persistent light/dark/system theme preference is selected as the official bonus feature.
@@ -25,4 +25,5 @@ Persistent light/dark/system theme preference is selected as the official bonus 
 - Jest, ESLint, and TypeScript validation are recorded after the migration in the project change history/worktree.
 
 ## Remaining Work
-Live database, authenticated Groq response, physical-device behavior and final automated validation depend on local service configuration and must be confirmed before submission.
+
+Obtain the original assignment handout and complete the remaining validation before submission. Neon availability blocks stable database-backed personalization and conversation-history verification; physical-device testing and a narrated demo are still pending. Pixabay video caching is intentionally excluded until provider terms permit it.
