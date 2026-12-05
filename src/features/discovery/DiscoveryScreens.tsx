@@ -327,7 +327,8 @@ export function ExploreScreen({ navigation }: NativeStackScreenProps<RootStackPa
   const filtered = useMemo(() => items
     .filter(country =>
       (region === 'All' || country.region === region) &&
-      country.name.common.toLowerCase().includes(query.trim().toLowerCase()),
+      [country.name.common, country.name.official, ...(country.capital ?? [])]
+        .some(value => value.toLowerCase().includes(query.trim().toLowerCase())),
     )
     .sort((left, right) => {
       if (sortBy === 'population') return (right.population ?? 0) - (left.population ?? 0);
@@ -351,9 +352,9 @@ export function ExploreScreen({ navigation }: NativeStackScreenProps<RootStackPa
           <TextInput
             value={query}
             onChangeText={setQuery}
-            placeholder="Search the atlas"
+            placeholder="Search country or capital"
             placeholderTextColor={colors.secondary}
-            accessibilityLabel="Search countries by name"
+            accessibilityLabel="Search countries by name or capital"
             style={{ flex: 1, height: 54, color: colors.text, fontSize: 15 }}
           />
           {query ? (
@@ -400,7 +401,7 @@ export function ExploreScreen({ navigation }: NativeStackScreenProps<RootStackPa
               <Feather name="map" size={25} color={colors.accent} />
             </View>
             <Text style={{ color: colors.text, fontFamily: typography.heading, fontSize: 22, fontWeight: '700', marginTop: spacing[16] }}>No trail by that name.</Text>
-            <Text style={{ color: colors.secondary, textAlign: 'center', marginTop: spacing[8], lineHeight: 21 }}>Try another country or widen your region filters.</Text>
+            <Text style={{ color: colors.secondary, textAlign: 'center', marginTop: spacing[8], lineHeight: 21 }}>Try another country or capital, or widen your region filters.</Text>
             <Pressable
               accessibilityRole="button"
               onPress={() => { setQuery(''); setRegion('All'); }}
