@@ -2,7 +2,7 @@
 
 ## Scope and method
 
-This update adds focused verification and fixes to the prior feature audit. Reel event transactions are now chunked, transient Prisma failures return retryable service-unavailable responses, and malformed legacy offline-event IDs are repaired before synchronization. Browser checks confirmed that live Pixabay fallback remains usable during Neon failures. No dependencies were installed, database migrations/resets were run, or Android builds performed.
+This follow-up implements four previously identified gaps without repeating the full audit: capital-name search, Atlas zoom/pan, collection rename, and a useful destination fallback for unmapped reels. Only those changed behaviors and focused checks were re-verified. No dependencies were installed, database migrations/resets run, or servers restarted.
 
 Status means:
 
@@ -28,6 +28,17 @@ Status means:
 - Repeated 400 responses were present in browser console history, but their request URLs were not captured; they are not attributed to a specific feature.
 - A prior Git operation pushed 34 feature-oriented commits to `https://github.com/ShaliniBangamuwage/TerraQuest.git`. Repository visibility was not independently checked.
 - No credential values are reproduced in this report.
+- Expo Web country discovery sorted correctly by population, area, and name; selecting Asia filtered the catalogue to 20 Asian countries.
+- Searching for "Tokyo" in Expo Web returned exactly one country result, Japan, confirming capital-name search.
+- Atlas zoom controls changed the displayed zoom to 125%; the east-pan control changed the map layer transform to `translateX(-24px)`, confirming both controls affect the viewport.
+- The unmapped-reel action now remains enabled and navigates to CountryExplorer. The mapped-country detail branch was not retested.
+- Collection rename is implemented in the profile UI, offline repository state, sync queue, and authenticated PATCH endpoint. The focused service test and backend type check passed, but database persistence could not be verified during this follow-up.
+- During the live browser check, reel-related requests returned intermittent 503 and 401 responses. No database or authentication troubleshooting was repeated.
+- A Japan detail screen rendered its flag, capital, region/subregion, population, area, language, currency, time zone, live Open-Meteo weather, and a JPY-to-USD conversion. The displayed local time is explicitly estimated from a UTC offset; the map control opens Google Maps rather than showing an embedded map.
+- A live reel displayed creator/Pixabay attribution. The earlier audit found the unmapped destination action disabled; the follow-up enabled it and verified that it opens CountryExplorer.
+- Targeted auth-validation, offline-assistant, and offline-cache tests passed (8/8). ESLint exited successfully with two warnings in `src/services/api/reels.test.ts`. Existing focused Reel tests/type checks passed in the previous verification phase; no full suite was run.
+- A browser fetch confirmed the GitHub repository is public. `.gitignore` excludes environment files, dependencies, build outputs, and caches. Documentation contains multiple explicit technical choices, but `docs/architecture.md` still describes a five-tab layout.
+- The only assignment source found in the repository is `docs/assignment-compliance.md`; no original brief file was present. Compliance below is measured against that checklist, not an unavailable original handout.
 
 ## 1. Authentication and Security
 
@@ -35,11 +46,11 @@ Status means:
 |---|---|---|
 | Welcome and onboarding screens | PARTIAL | Welcome/auth screens exist under `src/features/auth`; a distinct completed onboarding flow was not verified. |
 | Registration and login | COMPLETE | A temporary account completed a live registration and login round-trip through the NestJS/Prisma backend; the account was removed afterward. |
-| Form validation and password visibility | IMPLEMENTED BUT UNVERIFIED | Auth forms contain validation and visibility controls; interaction was not tested in this audit. |
+| Form validation and password visibility | PARTIAL | The auth validation utility tests passed (2/2); actual form submission and the password-visibility control were not exercised. |
 | Persistent Neon PostgreSQL user accounts | COMPLETE | Registration, login, protected profile access, and refresh-token rotation succeeded against the live database; connectivity remains intermittent. |
 | JWT authentication | COMPLETE | The authenticated profile route accepted the temporary session and rejected access after logout revocation. |
 | Secure native token storage and web session handling | IMPLEMENTED BUT UNVERIFIED | `src/services/storage/secureSessionStorage.ts` uses SecureStore natively and cookie handling on web; physical-device security behavior was not tested. |
-| Automatic token refresh | IMPLEMENTED BUT UNVERIFIED | Backend refresh-token rotation and web refresh after reload succeeded; automatic client retry after a forced 401 was not isolated. |
+| Automatic token refresh | IMPLEMENTED BUT UNVERIFIED | Backend refresh-token rotation and web refresh after reload succeeded; automatic client retry after a forced 401 was not isolated. One later browser 401 had no captured endpoint and is not enough to attribute a refresh defect. |
 | Persistent login | COMPLETE | The web session survived a browser reload and the protected profile remained available. Native restart behavior was not tested. |
 | Logout and protected routes | COMPLETE | Logout revoked the temporary session; subsequent protected access was rejected. |
 | Secure API key management | COMPLETE | Provider keys are read by backend services rather than the frontend; earlier committed-file credential scan found no matches. Local `.env` remains ignored and is not disclosed. |
@@ -71,7 +82,7 @@ Status means:
 | Profile tab | COMPLETE | Visible in the four-tab navigation. |
 | Top-right Favourites heart icon | COMPLETE | The header action opened Favourites in Expo Web and navigation returned to the prior screen. |
 | Floating TerraMind AI chat | COMPLETE | Floating assistant was observed opening and minimizing in Expo Web. |
-| Typed navigation | IMPLEMENTED BUT UNVERIFIED | Typed route definitions exist in `src/navigation`; compile/type checking was not rerun for this audit. |
+| Typed navigation | COMPLETE | Typed route definitions compiled in the successful frontend type check; the audit does not claim additional route behavior beyond the previously verified navigation flows. |
 | Separate authentication flow | IMPLEMENTED BUT UNVERIFIED | Auth and app navigation are separated in `src/navigation/AppNavigator.tsx`; signed-out route transitions were not freshly tested. |
 | Correct back navigation | COMPLETE | Prior browser testing returned from nested country/favourites/comparison screens to the prior app screen. |
 | Desktop sidebar | IMPLEMENTED BUT UNVERIFIED | Desktop navigation layout is present in navigation code; desktop viewport behavior was not independently checked. |
@@ -87,9 +98,9 @@ Status means:
 | Featured destination | PARTIAL | Explore has a featured destination, but Japan is hardcoded rather than selected dynamically. |
 | Destination of the day | PARTIAL | A destination-of-day presentation exists; dynamic daily selection was not verified. |
 | Popular destinations | PARTIAL | Curated country codes are used; popularity is not established from live user/provider data. |
-| Search by country and capital | PARTIAL | Country-name search exists; capital-name matching was not found. |
-| Region and continent filters | IMPLEMENTED BUT UNVERIFIED | Filter controls/logic exist; region/continent result correctness was not exercised. |
-| Sorting | IMPLEMENTED BUT UNVERIFIED | CountryExplorer exposes name, population, and area sort choices; result ordering was not independently asserted. |
+| Search by country and capital | COMPLETE | Searching for Tokyo in Expo Web returned only Japan (one result). |
+| Region and continent filters | PARTIAL | Asia filtering returned 20 countries and the rendered results were Asian; a separate secondary continent/subregion filter was not found. |
+| Sorting | COMPLETE | Expo Web showed the expected first result for population (India), area within Asia (China), and name (Afghanistan). |
 | Pull-to-refresh | IMPLEMENTED BUT UNVERIFIED | Refresh action exists in country discovery; refresh behavior was not freshly tested. |
 | Loading, empty, error and retry states | IMPLEMENTED BUT UNVERIFIED | Redux state and screen error/retry branches exist; each state was not induced and verified. |
 
@@ -97,16 +108,16 @@ Status means:
 
 | Feature | Status | Evidence and gap |
 |---|---|---|
-| Country name, flag and capital | IMPLEMENTED BUT UNVERIFIED | Japan detail returned HTTP 200 with Tokyo as its capital; the rendered flag/name combination was not separately asserted. |
-| Population and area | IMPLEMENTED BUT UNVERIFIED | Fields are normalized by `backend/src/countries/countries.service.ts`; display correctness was not checked for a selected country. |
-| Region and subregion | IMPLEMENTED BUT UNVERIFIED | API model and detail screen support these fields; no targeted detail view was verified. |
-| Languages and currencies | IMPLEMENTED BUT UNVERIFIED | Normalization and detail presentation exist; live values were not checked end to end. |
-| Time zones and coordinates | IMPLEMENTED BUT UNVERIFIED | Country type includes time zones/coordinates; detail presentation and edge cases were not tested. |
-| Country map | IMPLEMENTED BUT UNVERIFIED | Country coordinates/map-related detail UI exists; map accuracy was not checked for a country detail. |
-| Current weather | IMPLEMENTED BUT UNVERIFIED | Weather context/provider integration exists; no live weather response was confirmed. |
-| Currency conversion | IMPLEMENTED BUT UNVERIFIED | Currency conversion UI/logic exists; live rates and calculations were not verified. |
-| Local time | IMPLEMENTED BUT UNVERIFIED | Time-zone display logic exists; daylight-saving and locale behavior were not tested. |
-| Real destination photographs | PARTIAL | Pixabay integration and photo UI exist, but live delivery can be rate-limited and was not verified for each detail. |
+| Country name, flag and capital | COMPLETE | The rendered Japan detail showed its flag, name, and Tokyo as capital. |
+| Population and area | COMPLETE | The rendered Japan detail displayed population and area values. |
+| Region and subregion | COMPLETE | The rendered detail displayed Asia / Eastern Asia. |
+| Languages and currencies | COMPLETE | The rendered detail displayed Japanese and Japanese yen. |
+| Time zones and coordinates | PARTIAL | The detail displayed UTC+09:00 and uses country coordinates for weather; coordinates themselves are not shown in the detail UI. |
+| Country map | PARTIAL | The detail offers an external Google Maps link, not an embedded country map. |
+| Current weather | COMPLETE | The Japan detail displayed live Open-Meteo conditions. |
+| Currency conversion | COMPLETE | The detail displayed a JPY-to-USD rate and calculated the default 1 JPY amount through the backend currency endpoint. |
+| Local time | PARTIAL | A time is shown but explicitly estimated using a UTC offset; it is not an IANA-zone/DST-aware local clock. |
+| Real destination photographs | COMPLETE | The Japan detail displayed Pixabay-attributed travel photography. Provider availability can still vary. |
 | Favourite and share actions | IMPLEMENTED BUT UNVERIFIED | Actions are implemented on detail screens; share-sheet and account persistence were not tested here. |
 | Ask TerraMind about country | IMPLEMENTED BUT UNVERIFIED | Country-context assistant integration exists; provider-grounded response for a selected country was not confirmed. |
 
@@ -117,7 +128,7 @@ Status means:
 | Add and remove favourites | COMPLETE | A temporary authenticated user added, read, and removed a favourite through the live API. |
 | Persistent favourites | COMPLETE | The database-backed favourite was returned by a later read and removal was confirmed; Neon reliability remains intermittent. |
 | User-specific favourites | IMPLEMENTED BUT UNVERIFIED | The tested API was authenticated and user-scoped; cross-user isolation was not separately tested. |
-| Create, rename and delete collections | PARTIAL | Create/delete and country membership are present; collection rename is not implemented. |
+| Create, rename and delete collections | IMPLEMENTED BUT UNVERIFIED | Rename is implemented locally with a queued PATCH sync and user-scoped backend route; database persistence could not be verified while Neon was unavailable. |
 | Add and remove countries from collections | IMPLEMENTED BUT UNVERIFIED | Collection endpoints and controls exist; persistence was not confirmed. |
 | Saved reels | IMPLEMENTED BUT UNVERIFIED | Saved-reel UI/API exists; authenticated save/unsave persistence was not retested. |
 | Offline access | PARTIAL | Country/favourite metadata can be cached; video media itself is not cached for offline playback. |
@@ -128,7 +139,7 @@ Status means:
 |---|---|---|
 | Interactive world map | PARTIAL | Atlas displays coordinate-based country markers, but a fully interactive map experience is limited. |
 | Country markers | COMPLETE | Country markers were visible in the prior Atlas browser observation. |
-| Zoom and pan | MISSING | No zoom/pan interaction was found in the Atlas implementation. |
+| Zoom and pan | COMPLETE | Expo Web zoom changed to 125%, and east-pan changed the map layer transform by 24 pixels. |
 | Select country and navigate to details | IMPLEMENTED BUT UNVERIFIED | Marker selection/navigation code exists; the full selection-to-detail path was not freshly exercised. |
 | Country comparison | IMPLEMENTED BUT UNVERIFIED | Comparison screen exists; no comparison flow was retested. |
 | Compare population, area, languages, currencies and travel information | IMPLEMENTED BUT UNVERIFIED | Comparison model/UI includes these dimensions; values and layout were not checked against live country details. |
@@ -162,7 +173,7 @@ Status means:
 |---|---|---|
 | Real Pixabay travel videos | COMPLETE | The live provider returned real travel clips; Expo Web loaded a `cdn.pixabay.com` video and played it automatically in a visible, focused browser. |
 | Full-screen vertical video feed | IMPLEMENTED BUT UNVERIFIED | Portrait feed/player code exists; full-screen behavior across viewport sizes was not fully checked. |
-| Swipe up and down | IMPLEMENTED BUT UNVERIFIED | Web vertical scrolling advanced from reel 1 to reel 2; touch swipe in a native device was not tested. |
+| Swipe up and down | PARTIAL | Web vertical scrolling advanced to another reel; native touch gestures were not tested. |
 | Automatic playback | COMPLETE | In a visible, focused Expo Web browser the real Pixabay video was unpaused and playback time advanced. Background/hidden tabs deliberately pause playback. |
 | Pause and resume | IMPLEMENTED BUT UNVERIFIED | Player controls/state are implemented; pause/resume transitions were not freshly exercised. |
 | Mute and unmute | IMPLEMENTED BUT UNVERIFIED | Mute control exists; audio output/device behavior was not tested. |
@@ -173,9 +184,9 @@ Status means:
 | Save and unsave | IMPLEMENTED BUT UNVERIFIED | Save controls and saved API exist; database persistence is blocked/unverified. |
 | Share | IMPLEMENTED BUT UNVERIFIED | Share action exists; native/web share target behavior was not tested. |
 | Not Interested | IMPLEMENTED BUT UNVERIFIED | Negative-feedback control/interaction type exists; recommendation effect was not verified. |
-| Creator attribution | IMPLEMENTED BUT UNVERIFIED | Provider creator metadata is available to the reel model; visible attribution was not checked on a fresh result. |
+| Creator attribution | COMPLETE | A live reel visibly showed its creator and Pixabay attribution. |
 | Country and destination information | PARTIAL | Reel metadata has country/category tags, but not every video is mapped to a verified country/destination. |
-| Explore Country action | IMPLEMENTED BUT UNVERIFIED | Navigation action exists; destination resolution for unmapped clips was not tested. |
+| Explore Country action | IMPLEMENTED BUT UNVERIFIED | Unmapped reels now open CountryExplorer and this fallback was exercised in Expo Web; the mapped-country detail path was not retested. |
 | Ask TerraMind action | IMPLEMENTED BUT UNVERIFIED | Reel-context assistant action exists; contextual AI response is unverified. |
 | Loading and retry states | IMPLEMENTED BUT UNVERIFIED | Feed error/loading branches exist; provider-failure retry behavior was not induced. |
 
@@ -199,7 +210,7 @@ Status means:
 | Learn preferred countries | BLOCKED | Country-interest profile logic exists; Neon P1001 prevents confirmation of persistent learning. |
 | Learn preferred travel categories | BLOCKED | Category-interest scoring exists; persisted profile updates could not be verified. |
 | Personalized feed ranking | BLOCKED | Server-side weighted ranking and interest decay exist; database-backed behavior for real users was not verified. |
-| Discovery of new destinations | PARTIAL | Discovery mix/query generation exists, but the current provider response was empty. |
+| Discovery of new destinations | PARTIAL | Live provider discovery works; not every returned clip maps to a known country, and unique destination discovery was not verified. |
 | Cold-start recommendations | IMPLEMENTED BUT UNVERIFIED | Cold-start/diversity code exists; new-user output was not tested. |
 
 ## 11. Offline-First Functionality
@@ -228,7 +239,7 @@ Status means:
 
 | Feature | Status | Evidence and gap |
 |---|---|---|
-| User name and email | IMPLEMENTED BUT UNVERIFIED | Profile endpoint/UI exist; live authenticated profile retrieval was not checked. |
+| User name and email | COMPLETE | The rendered Profile screen displayed account name and email fields. |
 | Avatar or initials | IMPLEMENTED BUT UNVERIFIED | Profile presentation supports identity fallback; behavior was not separately tested. |
 | Edit profile | IMPLEMENTED BUT UNVERIFIED | Profile update endpoint/UI exist; persistence is blocked/unverified. |
 | Change password | IMPLEMENTED BUT UNVERIFIED | Profile form and `/users/me/password` endpoint exist; end-to-end change was not tested. |
@@ -258,8 +269,8 @@ Status means:
 | REST Countries proxy | COMPLETE | `/api/countries` returned HTTP 200 with a full-sized normalized response; Japan detail also returned HTTP 200. |
 | Pixabay proxy | COMPLETE | Live Pixabay retrieval returned real clips after portrait-first/landscape fallback; Expo Web played a provider-hosted video. |
 | Groq integration | COMPLETE | A live provider-generated response was returned through the backend TerraMind chat flow. |
-| DTO validation | IMPLEMENTED BUT UNVERIFIED | DTO/class-validator usage is present; invalid-payload behavior was not exercised. |
-| CORS | IMPLEMENTED BUT UNVERIFIED | CORS is configured in `backend/src/main.ts`; cross-origin policy was not freshly tested. |
+| DTO validation | COMPLETE | The backend rejected a reel interaction batch with invalid UUID idempotency keys and returned field-specific validation errors. |
+| CORS | COMPLETE | Expo Web at `localhost:8082` successfully received API responses from NestJS at `localhost:3000`. |
 | Rate limiting | IMPLEMENTED BUT UNVERIFIED | Global and endpoint throttling are configured; limit behavior was not tested. |
 | Health endpoint | COMPLETE | `/api/health` returned `{"status":"ok"}`; it is liveness-only and should not be interpreted as DB readiness. |
 | Graceful database outage handling | COMPLETE | `PrismaService.onModuleInit()` logs and continues startup after a connection error; DB-backed requests remain unavailable. |
@@ -272,33 +283,33 @@ Status means:
 | Redux Toolkit | IMPLEMENTED BUT UNVERIFIED | Feature slices use Redux Toolkit; behavior was not independently tested in this audit. |
 | Typed API responses | IMPLEMENTED BUT UNVERIFIED | API/service types are present; runtime payload validation coverage was not audited. |
 | Reusable service architecture | IMPLEMENTED BUT UNVERIFIED | API/repository/service layers exist; no architecture-wide quality test was run. |
-| ESLint | IMPLEMENTED BUT UNVERIFIED | ESLint configuration/scripts and prior pass are recorded; no lint rerun was performed. |
-| Frontend type checking | IMPLEMENTED BUT UNVERIFIED | Prior project validation records a pass; no check was rerun for this audit. |
+| ESLint | COMPLETE | `npm run lint` exited successfully; it reported two warnings in the reel API test file and no errors. |
+| Frontend type checking | COMPLETE | `tsc --noEmit` passed in the previous focused validation phase. |
 | Backend compilation | COMPLETE | Backend compilation succeeded after the focused reel-selection change. |
-| Minimum three meaningful automated tests | IMPLEMENTED BUT UNVERIFIED | Test files and prior test results are documented; no current suite was run. |
-| Authentication tests | IMPLEMENTED BUT UNVERIFIED | Auth test coverage exists in the project; current execution was not confirmed. |
+| Minimum three meaningful automated tests | COMPLETE | Eight focused tests across auth validation, offline assistant, and offline-cache utilities passed in this audit. |
+| Authentication tests | PARTIAL | The two auth-validation tests passed; backend registration/session tests were not run in this audit. |
 | Country API tests | IMPLEMENTED BUT UNVERIFIED | Country service/controller tests exist; current execution was not confirmed. |
-| Offline persistence tests | PARTIAL | Repository tests exist, but cross-platform/restart and reconnect behavior are not comprehensively verified. |
-| Reel interaction tests | PARTIAL | A prior browser interaction was accepted; dedicated persisted interaction/recommendation coverage was not established. |
-| Recommendation algorithm tests | MISSING | No dedicated backend recommendation-service test file was found in the reviewed test inventory. |
+| Offline persistence tests | PARTIAL | Two cache utility tests passed, but native persistence and restart/reconnect durability remain unverified. |
+| Reel interaction tests | PARTIAL | Focused tests cover event-key repair and interaction weighting; durable user-scoped behavior remains blocked by Neon. |
+| Recommendation algorithm tests | PARTIAL | Reel service tests cover scoring weights, but do not verify end-to-end personalized ranking changes. |
 | Browser testing | COMPLETE | Expo Web showed the real Pixabay reel playing, vertical feed advancement, country/offline flows, favourites navigation, and TerraMind response handling. |
-| Physical Android testing | MISSING | No physical-device test was performed or evidenced. |
-| No critical runtime errors | PARTIAL | Live reels remain usable through the Pixabay fallback, but personalized feed requests intermittently return 500 and browser console contains unattributed 400 responses. |
+| Physical Android testing | IMPLEMENTED BUT UNVERIFIED | Pending physical-device access; no Android runtime/build check was performed. |
+| No critical runtime errors | PARTIAL | Live reels remain usable through the Pixabay fallback; Neon failures return 503. A browser 401 was observed without a captured endpoint; no current 500/UUID-validation failure was reproduced after the fixes. |
 
 ## 15. GitHub and Submission
 
 | Feature | Status | Evidence and gap |
 |---|---|---|
-| Public GitHub repository | IMPLEMENTED BUT UNVERIFIED | Remote is `https://github.com/ShaliniBangamuwage/TerraQuest.git`; public visibility was not independently checked. |
+| Public GitHub repository | COMPLETE | GitHub displayed the repository with Public visibility. |
 | Meaningful feature-based commits | COMPLETE | Prior session pushed 34 non-empty feature-oriented commits; this verification phase adds three separate commits for reel fallback, reconnect sync, and audit evidence. |
 | Professional commit messages | COMPLETE | The pushed feature history uses Conventional Commit-style messages. |
-| Complete `.gitignore` | IMPLEMENTED BUT UNVERIFIED | `.gitignore` excludes local environment files/dependencies/build outputs; completeness was not exhaustively audited. |
+| Complete `.gitignore` | COMPLETE | The checked file excludes `.env` files, dependencies, build outputs, Expo caches, and test coverage. |
 | No exposed credentials | COMPLETE | Earlier committed-file secret-pattern scan found no credential matches; local `.env` is ignored and not reproduced. |
 | README.md | IMPLEMENTED BUT UNVERIFIED | README exists with setup/environment guidance; instructions were not replayed end to end. |
 | Environment configuration examples | IMPLEMENTED BUT UNVERIFIED | Example/configuration guidance exists; variable completeness was not validated against every service. |
 | Application screenshots | MISSING | No submission screenshot set was found in the reviewed project inventory. |
-| Architecture documentation | IMPLEMENTED BUT UNVERIFIED | `docs/architecture.md` exists, but includes stale claims that should be aligned with the current four-tab navigation. |
-| At least three key technical decisions | IMPLEMENTED BUT UNVERIFIED | Architecture documentation describes multiple choices; no explicit validated decision-record set was confirmed. |
+| Architecture documentation | PARTIAL | `docs/architecture.md` exists but still documents the obsolete five-tab layout. |
+| At least three key technical decisions | COMPLETE | The development plan and architecture document explain Expo migration, native storage choices, and backend proxy boundaries. |
 | `AI_USAGE.md` | COMPLETE | File exists and records AI assistance, corrections, validation claims, and limitations; some validation details are stale. |
 | Documentation of AI-generated code corrections | PARTIAL | `AI_USAGE.md` mentions correction work generally, but does not provide a complete change-by-change correction record. |
 | Narrated demonstration video within three minutes | MISSING | No completed demonstration video was found; `docs/assignment-compliance.md` lists the demo as planned. |
@@ -310,29 +321,31 @@ Status means:
 
 | Status | Count |
 |---|---:|
-| COMPLETE | 57 |
-| IMPLEMENTED BUT UNVERIFIED | 101 |
-| PARTIAL | 27 |
-| MISSING | 8 |
+| COMPLETE | 76 |
+| IMPLEMENTED BUT UNVERIFIED | 77 |
+| PARTIAL | 33 |
+| MISSING | 5 |
 | BROKEN | 0 |
 | BLOCKED | 7 |
 
-**Verified completion percentage:** 57 / 200 = **28.5%**
+**Verified completion percentage:** 78 / 200 = **39%**
 
 ### Assignment mandatory requirements completion
 
-The only available explicit assignment rubric is the ten-row **Compulsory Requirements** table in `docs/assignment-compliance.md`. Applying the strict audit definition (a row counts only if all of its requirements were verified working), **1 of 10 rows is COMPLETE: Navigation**. The resulting mandatory-requirement completion is **10% (1/10)**. The API list and one Japan detail request succeeded, but DTO validation and retry behavior were not verified; authentication form validation/native secure storage and durable offline restart behavior also remain unverified.
+The only available assignment source is the ten-row **Compulsory Requirements** table in `docs/assignment-compliance.md`; the original brief was not present in the repository. Against this checklist, **4 of 10 rows are COMPLETE: Navigation, Offline, Code quality, and Git/docs (40%)**. Authentication, API validation/retry states, persistent collections, accessibility/responsive UI, and offline AI behavior remain incomplete or unverified. This percentage cannot certify compliance with an unavailable original brief.
 
 The rubric identifies persistent theme as a **bonus**, not a compulsory requirement. Advanced features in the user checklist—such as dynamic personalized reels, offline video files, and watch-history learning—are reported separately and are not silently treated as mandatory coursework requirements.
 
 ## Remaining tasks, ordered by priority
 
-1. Stabilize Neon connectivity; then verify queued interaction persistence, watch history, and behavior-driven recommendation changes.
-2. Verify duplicate-free server pagination and replay/synchronization of queued reel events when Neon is stable.
-3. Confirm client automatic retry after an expired access token and test user isolation across separate accounts.
-4. Implement missing Atlas zoom/pan, country catalogue sorting/capital search, collection rename, and (if required) permitted, bounded offline video storage.
-5. Verify native storage and playback on a physical Android device; no such evidence exists.
-6. Reconcile stale documentation, add screenshots and a sub-three-minute narrated demonstration, and confirm GitHub repository visibility.
+The feature tables above enumerate every non-COMPLETE row; this checklist groups the work in priority order.
+
+1. Obtain the original assignment brief; complete the remaining mandatory auth validation/secure-storage, API retry, collection persistence, accessibility/responsive UI, and offline AI checks.
+2. Resolve Neon availability before verifying queued reel interactions, watch history, persisted preferences, and behavior-driven recommendations; do not treat 503 fallback as personalization.
+3. Verify collection rename persistence and the mapped-reel country-detail path once the API is healthy; verify the broader personalized-feed behavior without mutating real user data.
+4. Verify detail share/favourite actions, TerraMind contextual workflows, reel controls, cursor pagination, deduplication, and interaction synchronization without mutating real user data.
+5. Test native SecureStore/SQLite, offline access and permitted playback on a physical Android device.
+6. Reconcile stale architecture docs, add application screenshots and a narrated demo under three minutes, validate setup/env instructions, and remove the two ESLint warnings.
 
 ## External blockers and limitations
 
@@ -340,3 +353,4 @@ The rubric identifies persistent theme as a **bonus**, not a compulsory requirem
 - **Pixabay:** live retrieval and real playback succeeded after landscape fallback; external provider availability/rate limits may still vary.
 - **Groq:** a live provider response succeeded; broader recommendation accuracy and durable chat history remain unverified.
 - **Device verification:** physical Android behavior and native SecureStore/SQLite paths were not tested.
+- **Assignment source:** the original handout is unavailable in the workspace; only the project's checklist could be used for mandatory-completion scoring.
