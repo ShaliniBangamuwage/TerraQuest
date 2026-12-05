@@ -509,7 +509,7 @@ export function TerraReelsScreen({ navigation }: Props) {
 
   function openCountry(item: PersonalizedReel) {
     if (!item.countryCode) {
-      setError('This video is not reliably matched to a country yet.');
+      navigation.navigate('CountryExplorer');
       return;
     }
     void sendEvents([makeEvent('COUNTRY_DETAIL', item)]);
@@ -639,7 +639,7 @@ export function TerraReelsScreen({ navigation }: Props) {
                 <Pressable accessibilityRole="button" accessibilityLabel="Ask TerraMind about this reel" onPress={() => askTerraMind(reel)} style={[actionButtonBase, { backgroundColor: colors.accent }]}>
                   <Feather name="zap" size={20} color={colors.onAccent} />
                 </Pressable>
-                <Pressable accessibilityRole="button" accessibilityLabel="Explore this country" onPress={() => openCountry(reel)} disabled={!reel.countryCode} style={[actionButtonBase, { backgroundColor: 'rgba(7,12,10,0.72)', opacity: reel.countryCode ? 1 : 0.55 }]}>
+                <Pressable accessibilityRole="button" accessibilityLabel={reel.countryCode ? `Explore ${reel.countryName ?? 'this country'}` : 'Explore travel destinations'} onPress={() => openCountry(reel)} style={[actionButtonBase, { backgroundColor: 'rgba(7,12,10,0.72)' }]}>
                   <Feather name="map" size={19} color="#FFFFFF" />
                 </Pressable>
                 <Pressable accessibilityRole="button" accessibilityLabel="Not interested in this reel" onPress={() => {
