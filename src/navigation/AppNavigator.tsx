@@ -1,0 +1,277 @@
+import { useEffect, useState } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Feather } from '@expo/vector-icons';
+import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
+import { DarkTheme, DefaultTheme, NavigationContainer } from '@react-navigation/native';
+import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import { StatusBar } from 'expo-status-bar';
+import { Image, Pressable, ScrollView, useWindowDimensions, View, Text } from 'react-native';
+import { useAppDispatch, useAppSelector } from '../app/hooks';
+import { restoreSession } from '../features/auth/authSlice';
+import { setThemePreference } from '../app/preferencesSlice';
+import { LoginScreen, RegisterScreen, WelcomeScreen } from '../features/auth/AuthScreens';
+import { ExploreScreen, HomeScreen } from '../features/discovery/DiscoveryScreens';
+import { FavouritesScreen } from '../features/favourites/FavouritesScreen';
+import { ProfileScreen } from '../features/profile/ProfileScreen';
+import { MapScreen } from '../features/maps/MapScreen';
+import { CountryDetailsScreen } from '../features/countries/CountryDetailsScreen';
+import { CompareCountriesScreen } from '../features/comparison/CompareCountriesScreen';
+import { TerraReelsScreen } from '../features/terraReels/TerraReelsScreen';
+import { TerraMindAssistantProvider } from '../features/terraMind/TerraMindAssistantContext';
+import { TerraMindAssistantHost } from '../features/terraMind/TerraMindAssistantHost';
+import { useTheme } from '../theme/ThemeProvider';
+import { getLayout } from '../theme/tokens';
+import type { AppTabParamList, AuthStackParamList, RootStackParamList } from './types';
+import { navigationRef } from './navigationRef';
+
+const Stack = createNativeStackNavigator<RootStackParamList>();
+const AuthStack = createNativeStackNavigator<AuthStackParamList>();
+const Tabs = createBottomTabNavigator<AppTabParamList>();
+
+const tabIcons: Record<keyof AppTabParamList, React.ComponentProps<typeof Feather>['name']> = {
+  Explore: 'compass',
+  TerraReels: 'film',
+  Atlas: 'map',
+  Profile: 'user',
+};
+const tabLabels: Record<keyof AppTabParamList, string> = {
+  Explore: 'Explore',
+  TerraReels: 'TerraReels',
+  Atlas: 'Atlas',
+  Profile: 'Profile',
+};
+
+function AuthNavigator() {
+  return (
+    <AuthStack.Navigator screenOptions={{ headerShown: false }}>
+      <AuthStack.Screen name="Welcome" component={WelcomeScreen} />
+      <AuthStack.Screen name="Login" component={LoginScreen} />
+      <AuthStack.Screen name="Register" component={RegisterScreen} />
+    </AuthStack.Navigator>
+  );
+}
+
+function ExpeditionTabBar({ state, descriptors, navigation, insets }: BottomTabBarProps) {
+  const { colors, typography, radii, spacing } = useTheme();
+  const { width } = useWindowDimensions();
+  const { isDesktop } = getLayout(width);
+  const user = useAppSelector(value => value.auth.user);
+
+  return (
+    <View
+      style={{
+        width: isDesktop ? 252 : '100%',
+        height: isDesktop ? '100%' : 76 + insets.bottom,
+        paddingTop: isDesktop ? insets.top + spacing[24] : spacing[8],
+        paddingBottom: isDesktop ? spacing[20] : Math.max(insets.bottom, spacing[8]),
+        paddingHorizontal: isDesktop ? spacing[20] : spacing[8],
+        backgroundColor: colors.surface,
+        borderRightWidth: isDesktop ? 1 : 0,
+        borderTopWidth: isDesktop ? 0 : 1,
+        borderColor: colors.border,
+        justifyContent: 'space-between',
+      }}
+    >
+      {isDesktop ? (
+        <View style={{ flex: 1 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing[12], marginBottom: spacing[40] }}>
+            <View style={{ width: 42, height: 42, borderRadius: radii[14], backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center' }}>
+              <Image source={require('../../assets/terraquest-compass-logo.png')} resizeMode="contain" style={{ width: 38, height: 38, borderRadius: radii[12] }} />
+            </View>
+            <View>
+              <Text style={{ color: colors.text, fontFamily: typography.heading, fontSize: 17, fontWeight: '700', letterSpacing: 0.5 }}>
+                TERRA<Text style={{ color: colors.accent }}>QUEST</Text>
+              </Text>
+              <Text style={{ color: colors.muted, fontFamily: typography.mono, fontSize: 9, letterSpacing: 1 }}>THE LIVING ATLAS</Text>
+            </View>
+          </View>
+          <Text style={{ color: colors.muted, fontFamily: typography.mono, fontSize: 10, letterSpacing: 1, marginBottom: spacing[12] }}>YOUR EXPEDITION</Text>
+          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: spacing[8] }}>
+            {state.routes.map((route, index) => {
+              const isFocused = state.index === index;
+              const options = descriptors[route.key]?.options;
+              const label = tabLabels[route.name as keyof AppTabParamList];
+              return (
+                <Pressable
+                  key={route.key}
+                  accessibilityRole="tab"
+                  accessibilityState={isFocused ? { selected: true } : {}}
+                  accessibilityLabel={options?.tabBarAccessibilityLabel ?? label}
+                  onPress={() => {
+                    const event = navigation.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
+                    if (!isFocused && !event.defaultPrevented) navigation.navigate(route.name, route.params);
+                  }}
+                  style={{
+                    minHeight: 52,
+                    borderRadius: radii[14],
+                    paddingHorizontal: spacing[16],
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: spacing[12],
+                    backgroundColor: isFocused ? colors.accentSoft : 'transparent',
+                  }}
+                >
+                  <Feather name={tabIcons[route.name as keyof AppTabParamList]} size={19} color={isFocused ? colors.accent : colors.secondary} />
+                  <Text style={{ color: isFocused ? colors.accent : colors.secondary, fontFamily: typography.body, fontWeight: isFocused ? '700' : '500', fontSize: 14 }}>
+                    {label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+          <View style={{ marginTop: spacing[24], padding: spacing[16], borderRadius: radii[20], backgroundColor: colors.elevated, gap: spacing[8] }}>
+            <Feather name="map" size={18} color={colors.accent} />
+            <Text style={{ color: colors.text, fontFamily: typography.heading, fontSize: 14, fontWeight: '700' }}>Keep wandering.</Text>
+            <Text style={{ color: colors.secondary, fontSize: 12, lineHeight: 18 }}>Your field notes stay with you, even when the signal fades.</Text>
+          </View>
+        </View>
+      ) : (
+        <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+          {state.routes.map((route, index) => {
+            const isFocused = state.index === index;
+            const options = descriptors[route.key]?.options;
+            const label = tabLabels[route.name as keyof AppTabParamList];
+            return (
+              <Pressable
+                key={route.key}
+                accessibilityRole="tab"
+                accessibilityState={isFocused ? { selected: true } : {}}
+                accessibilityLabel={options?.tabBarAccessibilityLabel ?? label}
+                onPress={() => {
+                  const event = navigation.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
+                  if (!isFocused && !event.defaultPrevented) navigation.navigate(route.name, route.params);
+                }}
+                style={{ flex: 1, minWidth: 0, minHeight: 54, borderRadius: radii[14], alignItems: 'center', justifyContent: 'center', gap: 4, backgroundColor: isFocused ? colors.accentSoft : 'transparent' }}
+              >
+                <Feather name={tabIcons[route.name as keyof AppTabParamList]} size={19} color={isFocused ? colors.accent : colors.secondary} />
+                <Text numberOfLines={1} style={{ color: isFocused ? colors.accent : colors.secondary, fontFamily: typography.body, fontSize: 10, fontWeight: isFocused ? '700' : '500' }}>
+                  {label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      )}
+      {isDesktop ? (
+        <View style={{ borderTopWidth: 1, borderTopColor: colors.border, paddingTop: spacing[16], flexDirection: 'row', alignItems: 'center', gap: spacing[12] }}>
+          <View style={{ width: 38, height: 38, borderRadius: radii.pill, backgroundColor: colors.accentSoft, alignItems: 'center', justifyContent: 'center' }}>
+            <Feather name="user" size={18} color={colors.accent} />
+          </View>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text numberOfLines={1} style={{ color: colors.text, fontFamily: typography.body, fontSize: 13, fontWeight: '700' }}>{user?.fullName ?? 'Explorer'}</Text>
+            <Text numberOfLines={1} style={{ color: colors.secondary, fontSize: 11 }}>Field journal</Text>
+          </View>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+function MainTabs() {
+  const { colors } = useTheme();
+  const { width } = useWindowDimensions();
+  const { isDesktop } = getLayout(width);
+  return (
+    <Tabs.Navigator
+      tabBar={props => <ExpeditionTabBar {...props} />}
+      screenOptions={({ route: tabRoute }) => ({
+        headerShown: false,
+        tabBarPosition: isDesktop ? 'left' : 'bottom',
+        tabBarActiveTintColor: colors.onAccent,
+        tabBarInactiveTintColor: colors.secondary,
+        tabBarIcon: ({ color, size }) => <Feather name={tabIcons[tabRoute.name]} color={color} size={size} />,
+        sceneStyle: { backgroundColor: colors.background, maxWidth: isDesktop ? undefined : '100%' },
+      })}
+    >
+      <Tabs.Screen name="Explore" component={HomeScreen} />
+      <Tabs.Screen name="TerraReels" component={TerraReelsScreen} />
+      <Tabs.Screen name="Atlas" component={MapScreen} />
+      <Tabs.Screen name="Profile" component={ProfileScreen} />
+    </Tabs.Navigator>
+  );
+}
+
+export default function AppNavigator() {
+  const { colors, isDark } = useTheme();
+  const dispatch = useAppDispatch();
+  const { user, restoring } = useAppSelector(state => state.auth);
+  const [activeRoute, setActiveRoute] = useState<string | undefined>();
+  const baseTheme = isDark ? DarkTheme : DefaultTheme;
+  const navigationTheme = {
+    ...baseTheme,
+    colors: {
+      ...baseTheme.colors,
+      primary: colors.accent,
+      background: colors.background,
+      card: colors.surface,
+      text: colors.text,
+      border: colors.border,
+      notification: colors.accent,
+    },
+  };
+
+  useEffect(() => {
+    void dispatch(restoreSession());
+  }, [dispatch]);
+
+  useEffect(() => {
+    let active = true;
+    const key = `terraquest.theme.${user?.id ?? 'guest'}`;
+    void AsyncStorage.getItem(key).then(value => {
+      if (!active) return;
+      if (value === 'light' || value === 'dark' || value === 'system') {
+        dispatch(setThemePreference(value));
+      }
+    }).catch(error => {
+      if (__DEV__) console.warn('Could not restore the appearance preference:', error);
+    });
+    return () => { active = false; };
+  }, [dispatch, user?.id]);
+
+  if (restoring) {
+    return (
+      <View accessibilityRole="progressbar" style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.background }}>
+        <Text style={{ color: colors.text }}>Restoring your expedition…</Text>
+      </View>
+    );
+  }
+
+  return (
+    <TerraMindAssistantProvider>
+    <View style={{ flex: 1 }}>
+      <StatusBar style={isDark ? 'light' : 'dark'} />
+      <NavigationContainer
+        ref={navigationRef}
+        theme={navigationTheme}
+        onReady={() => setActiveRoute(navigationRef.getCurrentRoute()?.name)}
+        onStateChange={() => setActiveRoute(navigationRef.getCurrentRoute()?.name)}
+      >
+        {user ? (
+          <Stack.Navigator
+            screenOptions={{
+              headerStyle: { backgroundColor: colors.surface },
+              headerTintColor: colors.text,
+              contentStyle: { backgroundColor: colors.background },
+            }}
+          >
+            <Stack.Screen name="Main" component={MainTabs} options={{ headerShown: false }} />
+            <Stack.Screen name="CountryExplorer" component={ExploreScreen} options={{ headerShown: false }} />
+            <Stack.Screen name="Favourites" component={FavouritesScreen} options={{ headerShown: false }} />
+            <Stack.Screen name="CountryDetails" component={CountryDetailsScreen} options={{ headerShown: false }} />
+            <Stack.Screen name="CompareCountries" component={CompareCountriesScreen} options={{ headerShown: false }} />
+          </Stack.Navigator>
+        ) : (
+          <AuthNavigator />
+        )}
+      </NavigationContainer>
+      {user ? (
+        <TerraMindAssistantHost
+          navigation={navigationRef}
+          hideButton={activeRoute === 'TerraReels'}
+        />
+      ) : null}
+    </View>
+    </TerraMindAssistantProvider>
+  );
+}
