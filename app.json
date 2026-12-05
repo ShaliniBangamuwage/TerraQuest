@@ -1,0 +1,22 @@
+{
+  "expo": {
+    "name": "TerraQuest",
+    "slug": "terraquest",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "terraquest",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.terraquest.app"
+    },
+    "android": {
+      "package": "com.terraquest.app"
+    },
+    "plugins": [
+      "expo-secure-store",
+      "expo-video"
+    ]
+  }
+}
