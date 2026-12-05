@@ -1,0 +1,314 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum AiRole {
+  USER
+  ASSISTANT
+}
+
+enum ReelInteractionType {
+  IMPRESSION
+  WATCH_PROGRESS
+  WATCH_COMPLETE
+  REPLAY
+  LIKE
+  UNLIKE
+  SAVE
+  UNSAVE
+  SHARE
+  QUICK_SKIP
+  NOT_INTERESTED
+  COUNTRY_SEARCH
+  COUNTRY_DETAIL
+  FAVOURITE_COUNTRY
+  ATLAS_REGION
+}
+
+model User {
+  id              String           @id @default(uuid()) @db.Uuid
+  fullName        String           @db.VarChar(120)
+  email           String           @unique @db.VarChar(320)
+  passwordHash    String
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  refreshSessions RefreshSession[]
+  preferences     UserPreference?
+  favourites      Favourite[]
+  collections     Collection[]
+  conversations   AiConversation[]
+  reelImpressions ReelImpression[]
+  reelInteractions ReelInteraction[]
+  reelWatchHistory ReelWatchHistory[]
+  countryInterests UserCountryInterest[]
+  regionInterests UserRegionInterest[]
+  categoryInterests UserCategoryInterest[]
+  travelPreferences UserTravelPreference[]
+  savedReels      SavedReel[]
+  feedSessions    FeedSession[]
+
+  @@index([createdAt])
+}
+
+model RefreshSession {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @db.Uuid
+  tokenHash  String
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+  userAgent  String?   @db.VarChar(400)
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
+  @@index([expiresAt])
+}
+
+model UserPreference {
+  userId      String   @id @db.Uuid
+  preferences Json     @default("{}")
+  personalizedRecommendations Boolean @default(true)
+  updatedAt   DateTime @updatedAt
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Favourite {
+  id              String   @id @default(uuid()) @db.Uuid
+  userId          String   @db.Uuid
+  countryCode     String   @db.VarChar(3)
+  countrySnapshot Json
+  createdAt       DateTime @default(now())
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, countryCode])
+  @@index([userId, createdAt])
+}
+
+model Collection {
+  id        String           @id @default(uuid()) @db.Uuid
+  userId    String           @db.Uuid
+  name      String           @db.VarChar(80)
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items     CollectionItem[]
+
+  @@unique([userId, name])
+  @@index([userId, updatedAt])
+}
+
+model CollectionItem {
+  collectionId  String     @db.Uuid
+  countryCode   String     @db.VarChar(3)
+  countrySnapshot Json?
+  createdAt     DateTime   @default(now())
+  collection    Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+
+  @@id([collectionId, countryCode])
+  @@index([countryCode])
+}
+
+model AiConversation {
+  id        String      @id @default(uuid()) @db.Uuid
+  userId    String      @db.Uuid
+  title     String      @db.VarChar(120)
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages  AiMessage[]
+
+  @@index([userId, updatedAt])
+}
+
+model AiMessage {
+  id             String         @id @default(uuid()) @db.Uuid
+  conversationId String         @db.Uuid
+  role           AiRole
+  content        String
+  createdAt      DateTime       @default(now())
+  conversation   AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+}
+
+model Reel {
+  id              String               @id @default(uuid()) @db.Uuid
+  providerId      String               @unique @db.VarChar(40)
+  videoUrl        String                @unique @db.VarChar(2048)
+  thumbnailUrl    String               @db.VarChar(2048)
+  sourceUrl       String               @db.VarChar(2048)
+  creator         String               @db.VarChar(200)
+  tags            String[]             @default([])
+  countryCode     String?              @db.VarChar(3)
+  countryName     String?              @db.VarChar(100)
+  region          String?              @db.VarChar(40)
+  category        String               @db.VarChar(80)
+  durationSeconds Int
+  width           Int
+  height          Int
+  providerPage    Int                  @default(1)
+  discoveredAt    DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+  impressions     ReelImpression[]
+  interactions    ReelInteraction[]
+  watchHistory    ReelWatchHistory[]
+  savedBy         SavedReel[]
+  feedItems       FeedSessionItem[]
+
+  @@index([countryCode, category])
+  @@index([region, category])
+  @@index([discoveredAt])
+}
+
+model ReelImpression {
+  id            String      @id @default(uuid()) @db.Uuid
+  userId        String      @db.Uuid
+  reelId        String      @db.Uuid
+  feedSessionId String      @db.Uuid
+  deliveredAt   DateTime    @default(now())
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reel          Reel        @relation(fields: [reelId], references: [id], onDelete: Cascade)
+  feedSession   FeedSession @relation(fields: [feedSessionId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, reelId, feedSessionId])
+  @@index([userId, deliveredAt])
+}
+
+model ReelInteraction {
+  id                  String              @id @default(uuid()) @db.Uuid
+  userId              String              @db.Uuid
+  reelId              String?             @db.Uuid
+  event               ReelInteractionType
+  idempotencyKey      String              @db.VarChar(100)
+  countryCode         String?             @db.VarChar(3)
+  countryName         String?             @db.VarChar(100)
+  region              String?             @db.VarChar(40)
+  category            String?             @db.VarChar(80)
+  searchQuery         String?             @db.VarChar(80)
+  watchDurationMs     Int?
+  completionPercentage Float?
+  createdAt           DateTime            @default(now())
+  user                User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reel                Reel?               @relation(fields: [reelId], references: [id], onDelete: SetNull)
+
+  @@unique([userId, idempotencyKey])
+  @@index([userId, event, createdAt])
+  @@index([reelId, createdAt])
+}
+
+model ReelWatchHistory {
+  userId          String   @db.Uuid
+  reelId          String   @db.Uuid
+  firstWatchedAt  DateTime @default(now())
+  lastWatchedAt   DateTime @default(now())
+  watchDurationMs Int      @default(0)
+  completionCount Int      @default(0)
+  replayCount     Int      @default(0)
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reel            Reel     @relation(fields: [reelId], references: [id], onDelete: Cascade)
+
+  @@id([userId, reelId])
+  @@index([userId, lastWatchedAt])
+}
+
+model UserCountryInterest {
+  userId           String   @db.Uuid
+  countryCode      String   @db.VarChar(3)
+  countryName       String?  @db.VarChar(100)
+  score            Float    @default(0)
+  lastInteractionAt DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, countryCode])
+  @@index([userId, score])
+}
+
+model UserCategoryInterest {
+  userId           String   @db.Uuid
+  category         String   @db.VarChar(80)
+  score            Float    @default(0)
+  lastInteractionAt DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, category])
+  @@index([userId, score])
+}
+
+model UserRegionInterest {
+  userId            String   @db.Uuid
+  region            String   @db.VarChar(40)
+  score             Float    @default(0)
+  lastInteractionAt DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, region])
+  @@index([userId, score])
+}
+
+model UserTravelPreference {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  kind      String   @db.VarChar(24)
+  value     String   @db.VarChar(100)
+  weight    Float    @default(1)
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, kind, value])
+  @@index([userId, kind])
+}
+
+model SavedReel {
+  userId    String   @db.Uuid
+  reelId    String   @db.Uuid
+  savedAt   DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reel      Reel     @relation(fields: [reelId], references: [id], onDelete: Cascade)
+
+  @@id([userId, reelId])
+  @@index([userId, savedAt])
+}
+
+model FeedSession {
+  id             String            @id @default(uuid()) @db.Uuid
+  userId         String            @db.Uuid
+  query          String            @db.VarChar(120)
+  queryCountryCode String?         @db.VarChar(3)
+  queryRegion    String?           @db.VarChar(40)
+  queryCategory  String?           @db.VarChar(80)
+  queryReason    String            @db.VarChar(40)
+  providerPage   Int               @default(1)
+  deliveredCount Int               @default(0)
+  isRefresh      Boolean           @default(false)
+  hasMore        Boolean           @default(true)
+  createdAt      DateTime          @default(now())
+  expiresAt      DateTime
+  user           User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items          FeedSessionItem[]
+  impressions    ReelImpression[]
+
+  @@index([userId, createdAt])
+  @@index([expiresAt])
+}
+
+model FeedSessionItem {
+  feedSessionId String      @db.Uuid
+  reelId        String      @db.Uuid
+  page          Int         @default(1)
+  position      Int
+  deliveredAt   DateTime    @default(now())
+  feedSession   FeedSession @relation(fields: [feedSessionId], references: [id], onDelete: Cascade)
+  reel          Reel        @relation(fields: [reelId], references: [id], onDelete: Cascade)
+
+  @@id([feedSessionId, reelId])
+  @@unique([feedSessionId, page, position])
+  @@index([reelId])
+}
