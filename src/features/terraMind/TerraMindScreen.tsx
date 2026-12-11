@@ -11,6 +11,7 @@ import { BrandHeader, PixabayPhotoImage } from '../../shared/components/Expediti
 import { useTheme } from '../../theme/ThemeProvider';
 import { createOfflineAnswer } from './offlineAssistant';
 import { getLayout } from '../../theme/tokens';
+import { listDestinationPacks, listTrips } from '../../services/travelStorage';
 
 type Props = {
   navigation: NavigationContainerRef<RootStackParamList>;
@@ -170,7 +171,16 @@ export function TerraMindScreen({
     } else {
       setServiceNotice('Sign in to use online TerraMind. This response is generated locally from cached country data.');
     }
-    const contextualQuestion = currentContext ? `${question}\n${currentContext}` : question;
+    const [trips, packs] = await Promise.all([
+      listTrips(userId),
+      listDestinationPacks(userId),
+    ]);
+    const travelContext = [
+      currentContext ? currentContext : null,
+      trips.length ? `Saved trips: ${trips.map(trip => `${trip.name} (${trip.countryCodes.join(', ') || 'no country'}, ${trip.startDate} to ${trip.endDate}, ${trip.activities.length} activities)`).join('; ')}` : null,
+      packs.length ? `Downloaded destination packs: ${packs.map(pack => `${pack.countryCode}, downloaded ${pack.downloadedAt}, expires ${pack.expiresAt}`).join('; ')}` : null,
+    ].filter((value): value is string => !!value).join('\n');
+    const contextualQuestion = travelContext ? `${question}\n${travelContext}` : question;
     setMessages(current => [...current, { role: 'assistant', text: createOfflineAnswer(contextualQuestion, countries), mode: 'offline' }]);
     setBusy(false);
   }

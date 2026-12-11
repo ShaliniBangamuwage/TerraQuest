@@ -3,7 +3,7 @@ import type { Request } from 'express';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { AuthGuard, getAuthenticatedUser } from '../auth/auth.guard';
 import type { AuthenticatedUser } from '../auth/auth.types';
-import { CreateExpenseDto, CreateTripDto, UpdateTripDto } from './travel.dto';
+import { CreateExpenseDto, CreateSavedPlaceDto, CreateTripDto, UpdateTripDto } from './travel.dto';
 import { TravelService } from './travel.service';
 
 type UserRequest = Request & { user?: AuthenticatedUser };
@@ -48,5 +48,25 @@ export class TravelController {
   @Delete('expenses/:id')
   deleteExpense(@Req() request: UserRequest, @Param('id') id: string) {
     return this.travel.deleteExpense(getAuthenticatedUser(request).id, id);
+  }
+
+  @Patch('expenses/:id')
+  updateExpense(@Req() request: UserRequest, @Param('id') id: string, @Body() dto: CreateExpenseDto) {
+    return this.travel.updateExpense(getAuthenticatedUser(request).id, id, dto);
+  }
+
+  @Get('places')
+  places(@Req() request: UserRequest) {
+    return this.travel.listSavedPlaces(getAuthenticatedUser(request).id);
+  }
+
+  @Post('places')
+  createPlace(@Req() request: UserRequest, @Body() dto: CreateSavedPlaceDto) {
+    return this.travel.createSavedPlace(getAuthenticatedUser(request).id, dto);
+  }
+
+  @Delete('places/:id')
+  deletePlace(@Req() request: UserRequest, @Param('id') id: string) {
+    return this.travel.deleteSavedPlace(getAuthenticatedUser(request).id, id);
   }
 }

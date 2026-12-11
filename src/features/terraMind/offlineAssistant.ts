@@ -27,6 +27,19 @@ function findMentionedCountries(question: string, countries: RestCountry[]): Res
 
 export function createOfflineAnswer(question: string, countries: RestCountry[]): string {
   const lower = question.toLowerCase();
+  if (lower.includes('saved trips') || lower.includes('my trips') || lower.includes('downloaded destination packs')) {
+    const tripContext = lower.includes('saved trips')
+      ? question.split('\n').find(line => line.startsWith('Saved trips:'))?.replace('Saved trips:', '').trim()
+      : null;
+    const packContext = lower.includes('downloaded destination packs')
+      ? question.split('\n').find(line => line.startsWith('Downloaded destination packs:'))?.replace('Downloaded destination packs:', '').trim()
+      : null;
+    return [
+      tripContext ? `Offline trip context: ${tripContext}.` : null,
+      packContext ? `Offline pack context: ${packContext}.` : null,
+      'These are saved local records; no live availability or prices were checked.',
+    ].filter((value): value is string => !!value).join('\n');
+  }
   if (countries.length === 0) {
     return 'No cached country data is available yet. Reconnect and refresh Explore before requesting grounded recommendations.';
   }

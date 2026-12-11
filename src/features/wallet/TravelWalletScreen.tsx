@@ -6,7 +6,7 @@ import { useAppSelector } from '../../app/hooks';
 import { useTheme } from '../../theme/ThemeProvider';
 import { BrandHeader, ScreenIntro } from '../../shared/components/ExpeditionUI';
 import { getLayout } from '../../theme/tokens';
-import { deleteExpense, listExpenses, listTrips, saveExpense, type Expense, type Trip } from '../../services/travelStorage';
+import { deleteExpense, listExpenses, listTrips, saveExpense, updateExpense, type Expense, type Trip } from '../../services/travelStorage';
 
 const categories: Expense['category'][] = ['food', 'accommodation', 'transport', 'shopping', 'entertainment', 'other'];
 
@@ -22,6 +22,7 @@ export function TravelWalletScreen({ navigation }: NativeStackScreenProps<RootSt
   const [category, setCategory] = useState<Expense['category']>('food');
   const [description, setDescription] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [editingExpenseId, setEditingExpenseId] = useState<string | null>(null);
 
   useEffect(() => {
     void listExpenses(ownerId).then(setExpenses);
@@ -45,17 +46,36 @@ export function TravelWalletScreen({ navigation }: NativeStackScreenProps<RootSt
       setError('Use a three-letter currency code.');
       return;
     }
-    const updated = await saveExpense(ownerId, {
-      category,
-      amount: numericAmount,
-      currency,
-      description: description.trim(),
-      spentAt: new Date().toISOString(),
-    });
+    const existing = expenses.find(expense => expense.id === editingExpenseId);
+    const updated = existing
+      ? await updateExpense(ownerId, {
+        ...existing,
+        category,
+        amount: numericAmount,
+        currency,
+        description: description.trim(),
+        spentAt: existing.spentAt,
+      })
+      : await saveExpense(ownerId, {
+        category,
+        amount: numericAmount,
+        currency,
+        description: description.trim(),
+        spentAt: new Date().toISOString(),
+      });
     setExpenses(updated);
     setAmount('');
     setDescription('');
     setError(null);
+    setEditingExpenseId(null);
+  }
+
+  function startEditing(expense: Expense) {
+    setEditingExpenseId(expense.id);
+    setAmount(String(expense.amount));
+    setCurrency(expense.currency);
+    setCategory(expense.category);
+    setDescription(expense.description);
   }
 
   async function exportCsv() {
@@ -85,7 +105,7 @@ export function TravelWalletScreen({ navigation }: NativeStackScreenProps<RootSt
         ))}
       </View>
       <View style={{ borderRadius: radii[20], backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, padding: spacing[16], gap: spacing[12] }}>
-        <Text style={{ color: colors.text, fontFamily: typography.heading, fontSize: 18 }}>Add expense</Text>
+        <Text style={{ color: colors.text, fontFamily: typography.heading, fontSize: 18 }}>{editingExpenseId ? 'Edit expense' : 'Add expense'}</Text>
         <View style={{ flexDirection: 'row', gap: 8 }}>
           <TextInput value={amount} onChangeText={setAmount} placeholder="Amount" placeholderTextColor={colors.secondary} keyboardType="decimal-pad" style={{ flex: 1, height: 48, borderRadius: radii[12], borderWidth: 1, borderColor: colors.border, color: colors.text, paddingHorizontal: 14 }} />
           <TextInput value={currency} onChangeText={value => setCurrency(value.toUpperCase())} placeholder="USD" placeholderTextColor={colors.secondary} autoCapitalize="characters" style={{ width: 84, height: 48, borderRadius: radii[12], borderWidth: 1, borderColor: colors.border, color: colors.text, textAlign: 'center' }} />
@@ -100,7 +120,7 @@ export function TravelWalletScreen({ navigation }: NativeStackScreenProps<RootSt
         <TextInput value={description} onChangeText={setDescription} placeholder="Description" placeholderTextColor={colors.secondary} style={{ height: 48, borderRadius: radii[12], borderWidth: 1, borderColor: colors.border, color: colors.text, paddingHorizontal: 14 }} />
         {error ? <Text accessibilityRole="alert" style={{ color: colors.error }}>{error}</Text> : null}
         <Pressable accessibilityRole="button" onPress={() => void createExpense()} style={{ minHeight: 48, borderRadius: radii[14], backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center' }}>
-          <Text style={{ color: colors.onAccent, fontWeight: '800' }}>Save expense</Text>
+          <Text style={{ color: colors.onAccent, fontWeight: '800' }}>{editingExpenseId ? 'Save changes' : 'Save expense'}</Text>
         </Pressable>
       </View>
       <View style={{ borderRadius: radii[16], backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, padding: spacing[16], gap: 8 }}>
@@ -122,9 +142,14 @@ export function TravelWalletScreen({ navigation }: NativeStackScreenProps<RootSt
               <Text style={{ color: colors.secondary, fontSize: 12 }}>{expense.category} · {new Date(expense.spentAt).toLocaleDateString()}</Text>
             </View>
             <Text style={{ color: colors.accent, fontWeight: '800' }}>{expense.amount.toFixed(2)} {expense.currency}</Text>
-            <Pressable accessibilityRole="button" onPress={async () => setExpenses(await deleteExpense(ownerId, expense.id))}>
-              <Text style={{ color: colors.error }}>Delete</Text>
-            </Pressable>
+            <View style={{ alignItems: 'flex-end', gap: 4 }}>
+              <Pressable accessibilityRole="button" onPress={() => startEditing(expense)}>
+                <Text style={{ color: colors.accent }}>Edit</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" onPress={async () => setExpenses(await deleteExpense(ownerId, expense.id))}>
+                <Text style={{ color: colors.error }}>Delete</Text>
+              </Pressable>
+            </View>
           </View>
         ))}
       </View>

@@ -3,7 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { DatabaseError, DatabaseLoading } from './DatabaseStatus';
 
 const DATABASE_NAME = 'terraquest';
-const DATABASE_VERSION = 3;
+const DATABASE_VERSION = 4;
 
 function openDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -25,6 +25,10 @@ function openDatabase(): Promise<IDBDatabase> {
       if (!database.objectStoreNames.contains('collections')) {
         database.createObjectStore('collections', { keyPath: 'id' });
       }
+      if (!database.objectStoreNames.contains('travel_trips')) database.createObjectStore('travel_trips', { keyPath: 'key' });
+      if (!database.objectStoreNames.contains('travel_expenses')) database.createObjectStore('travel_expenses', { keyPath: 'key' });
+      if (!database.objectStoreNames.contains('travel_places')) database.createObjectStore('travel_places', { keyPath: 'key' });
+      if (!database.objectStoreNames.contains('destination_packs')) database.createObjectStore('destination_packs', { keyPath: 'key' });
     };
     request.onsuccess = () => {
       if (settled) {

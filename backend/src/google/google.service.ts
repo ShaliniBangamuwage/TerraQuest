@@ -73,4 +73,35 @@ export class GoogleService {
     if (!translatedText) throw new ServiceUnavailableException('No translation was returned.');
     return { translatedText };
   }
+
+  oauthStatus() {
+    const providers = {
+      calendar: Boolean(this.config.get<string>('GOOGLE_OAUTH_CLIENT_ID') && this.config.get<string>('GOOGLE_OAUTH_CLIENT_SECRET')),
+      drive: Boolean(this.config.get<string>('GOOGLE_OAUTH_CLIENT_ID') && this.config.get<string>('GOOGLE_OAUTH_CLIENT_SECRET')),
+      signIn: Boolean(this.config.get<string>('GOOGLE_WEB_CLIENT_ID')),
+      gmailImport: Boolean(this.config.get<string>('GOOGLE_OAUTH_CLIENT_ID') && this.config.get<string>('GOOGLE_OAUTH_CLIENT_SECRET')),
+    };
+    return providers;
+  }
+
+  oauthStart(provider: 'calendar' | 'drive' | 'gmail', redirectUri: string, state: string) {
+    const clientId = this.config.get<string>('GOOGLE_OAUTH_CLIENT_ID');
+    if (!clientId) throw new ServiceUnavailableException('Google OAuth is not configured.');
+    const scopes = {
+      calendar: ['https://www.googleapis.com/auth/calendar.events'],
+      drive: ['https://www.googleapis.com/auth/drive.appdata'],
+      gmail: ['https://www.googleapis.com/auth/gmail.readonly'],
+    }[provider];
+    const params = new URLSearchParams({
+      client_id: clientId,
+      redirect_uri: redirectUri,
+      response_type: 'code',
+      scope: scopes.join(' '),
+      state,
+      access_type: 'offline',
+      prompt: 'consent',
+      include_granted_scopes: 'true',
+    });
+    return { authorizationUrl: `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`, scopes };
+  }
 }

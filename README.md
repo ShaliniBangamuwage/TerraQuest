@@ -125,9 +125,35 @@ Configure these server-only variables in `backend/.env`:
 GOOGLE_PLACES_API_KEY=
 GOOGLE_ROUTES_API_KEY=
 GOOGLE_TRANSLATE_API_KEY=
+GOOGLE_OAUTH_CLIENT_ID=
+GOOGLE_OAUTH_CLIENT_SECRET=
+GOOGLE_WEB_CLIENT_ID=
+GOOGLE_ANDROID_CLIENT_ID=
+GOOGLE_IOS_CLIENT_ID=
+GOOGLE_OAUTH_REDIRECT_URI=
 ```
 
 Restrict each API key by its Google Cloud API and server IP when deploying. Live Radar and Routes return clear unavailable errors until Places/Routes credentials are configured. Google Cloud Translation uses the backend and is not sent to the Expo client. The app continues to work for local positioning, saved places, trips and offline phrases when provider credentials are absent.
+
+### Google OAuth and API setup
+
+- Google Cloud APIs: enable **Places API (New)**, **Routes API**, **Cloud Translation API**, and **Google Calendar API** only when the matching integration is used.
+- Google OAuth 2.0: create one Web OAuth client for backend callbacks and, if native Google Sign-In is added, separate Android/iOS/OAuth clients. Android uses the SHA-1/SHA-256 signing certificate and package `com.terraquest.app`; iOS uses bundle ID `com.terraquest.app`.
+- Minimum scopes:
+  - Google Sign-In: `openid`, `email`, `profile`
+  - Calendar: `https://www.googleapis.com/auth/calendar.events`
+  - Drive backup: `https://www.googleapis.com/auth/drive.appdata`
+  - Optional Gmail import: `https://www.googleapis.com/auth/gmail.readonly`
+- Restrict API keys:
+  - Places/Routes: HTTP referrer restrictions are insufficient for mobile/native calls; use an Android app restriction with package and signing certificate, or keep server proxy keys restricted to server IPs.
+  - Translation: restrict the key to the backend server IP or VPC, enable only Cloud Translation API.
+  - OAuth client secrets must remain in `backend/.env` and never in `EXPO_PUBLIC_*` variables.
+- Set `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `GOOGLE_OAUTH_REDIRECT_URI`, `GOOGLE_WEB_CLIENT_ID`, `GOOGLE_ANDROID_CLIENT_ID`, and `GOOGLE_IOS_CLIENT_ID`.
+- Calendar `.ics` export and Google Calendar `render?action=TEMPLATE` links are available without OAuth. OAuth synchronization, Google Sign-In session exchange, Drive backup and Gmail import remain explicit consent boundaries until authorized credentials and callback/token storage are configured. No Gmail or Drive data is inferred or imported locally.
+
+### Licensed offline maps
+
+No Google Maps or Google-provided map tiles are cached. For a native development build, use **MapLibre Native** only with a provider whose terms permit offline tile storage, for example an explicitly licensed commercial tile provider or a suitable map service. Add provider attribution, tile caching limits and expiry. MapLibre is not part of Expo Go and requires `npx expo prebuild` and a development build. The current country/atlas experience remains functional without native map tiles.
 
 Camera OCR requires a native development build and an OCR SDK; it is not claimed as available in Expo Go. Google Sign-In, Drive backup, Calendar OAuth and Gmail import require separate OAuth credentials and consent flows and are documented integration boundaries rather than fake live integrations.
 

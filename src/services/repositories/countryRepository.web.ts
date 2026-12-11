@@ -7,7 +7,7 @@ export type CachedCountry = {
 };
 
 const DATABASE_NAME = 'terraquest';
-const DATABASE_VERSION = 3;
+const DATABASE_VERSION = 4;
 
 function openDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -21,6 +21,10 @@ function openDatabase(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains('countries')) db.createObjectStore('countries', { keyPath: 'code' });
       if (!db.objectStoreNames.contains('favourites')) db.createObjectStore('favourites', { keyPath: 'country_code' });
       if (!db.objectStoreNames.contains('collections')) db.createObjectStore('collections', { keyPath: 'id' });
+      if (!db.objectStoreNames.contains('travel_trips')) db.createObjectStore('travel_trips', { keyPath: 'key' });
+      if (!db.objectStoreNames.contains('travel_expenses')) db.createObjectStore('travel_expenses', { keyPath: 'key' });
+      if (!db.objectStoreNames.contains('travel_places')) db.createObjectStore('travel_places', { keyPath: 'key' });
+      if (!db.objectStoreNames.contains('destination_packs')) db.createObjectStore('destination_packs', { keyPath: 'key' });
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error ?? new Error('Unable to open IndexedDB'));

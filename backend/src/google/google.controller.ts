@@ -34,4 +34,20 @@ export class GoogleController {
   translate(@Body() body: { text: string; source?: string; target: string }) {
     return this.google.translate(body.text, body.source ?? '', body.target);
   }
+
+  @Get('oauth/status')
+  @ApiOperation({ summary: 'Report configured Google OAuth integration boundaries' })
+  oauthStatus() {
+    return this.google.oauthStatus();
+  }
+
+  @Get('oauth/start')
+  @ApiOperation({ summary: 'Create a consent URL for an explicitly requested Google scope set' })
+  oauthStart(
+    @Query('provider') provider: 'calendar' | 'drive' | 'gmail',
+    @Query('redirectUri') redirectUri: string,
+    @Query('state') state: string,
+  ) {
+    return this.google.oauthStart(provider, redirectUri, state);
+  }
 }

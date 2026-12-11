@@ -1,7 +1,7 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import type { CreateExpenseDto, CreateTripDto } from './travel.dto';
+import type { CreateExpenseDto, CreateSavedPlaceDto, CreateTripDto } from './travel.dto';
 
 @Injectable()
 export class TravelService {
@@ -92,6 +92,59 @@ export class TravelService {
   async deleteExpense(userId: string, id: string) {
     const result = await this.prisma.expense.deleteMany({ where: { id, userId } });
     if (result.count === 0) throw new NotFoundException('Expense is unavailable');
+    return { success: true };
+  }
+
+  async updateExpense(userId: string, id: string, dto: CreateExpenseDto) {
+    const expense = await this.prisma.expense.findFirst({ where: { id, userId }, select: { id: true } });
+    if (!expense) throw new NotFoundException('Expense is unavailable');
+    if (dto.tripId) {
+      const trip = await this.prisma.trip.findFirst({ where: { id: dto.tripId, userId }, select: { id: true } });
+      if (!trip) throw new NotFoundException('Trip is unavailable');
+    }
+    return this.prisma.expense.update({
+      where: { id },
+      data: {
+        ...(dto.tripId ? { tripId: dto.tripId } : {}),
+        category: dto.category,
+        amount: new Prisma.Decimal(dto.amount),
+        currency: dto.currency,
+        description: dto.description.trim(),
+        spentAt: new Date(dto.spentAt),
+        ...(dto.receiptUrl ? { receiptUrl: dto.receiptUrl } : {}),
+      },
+    });
+  }
+
+  listSavedPlaces(userId: string) {
+    return this.prisma.savedPlace.findMany({
+      where: { userId },
+      orderBy: { savedAt: 'desc' },
+    });
+  }
+
+  async createSavedPlace(userId: string, dto: CreateSavedPlaceDto) {
+    return this.prisma.savedPlace.upsert({
+      where: {
+        userId_name_latitude_longitude: {
+          userId,
+          name: dto.name,
+          latitude: dto.latitude,
+          longitude: dto.longitude,
+        },
+      },
+      create: { userId, ...dto, ...(dto.address ? { address: dto.address } : {}) },
+      update: {
+        category: dto.category,
+        ...(dto.address ? { address: dto.address } : {}),
+        ...(typeof dto.rating === 'number' ? { rating: dto.rating } : {}),
+      },
+    });
+  }
+
+  async deleteSavedPlace(userId: string, id: string) {
+    const result = await this.prisma.savedPlace.deleteMany({ where: { id, userId } });
+    if (result.count === 0) throw new NotFoundException('Saved place is unavailable');
     return { success: true };
   }
 }

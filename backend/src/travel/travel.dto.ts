@@ -39,3 +39,18 @@ export class CreateExpenseDto {
   @IsOptional() @IsString() @MaxLength(2048)
   receiptUrl?: string;
 }
+
+export class CreateSavedPlaceDto {
+  @IsString() @MinLength(1) @MaxLength(160)
+  name!: string;
+  @IsString() @MaxLength(40)
+  category!: string;
+  @IsOptional() @IsString() @MaxLength(320)
+  address?: string;
+  @IsNumber() @Min(-90) @Max(90)
+  latitude!: number;
+  @IsNumber() @Min(-180) @Max(180)
+  longitude!: number;
+  @IsOptional() @IsNumber() @Min(0) @Max(5)
+  rating?: number;
+}

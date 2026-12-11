@@ -1,6 +1,6 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
-const CURRENT_SCHEMA_VERSION = 4;
+const CURRENT_SCHEMA_VERSION = 5;
 
 export async function initializeDatabase(database: SQLiteDatabase): Promise<void> {
   const version = await database.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
@@ -35,6 +35,35 @@ export async function initializeDatabase(database: SQLiteDatabase): Promise<void
         name TEXT NOT NULL,
         country_codes TEXT NOT NULL,
         updated_at TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS travel_trips (
+        owner_id TEXT NOT NULL,
+        id TEXT NOT NULL,
+        payload TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (owner_id, id)
+      );
+      CREATE TABLE IF NOT EXISTS travel_expenses (
+        owner_id TEXT NOT NULL,
+        id TEXT NOT NULL,
+        payload TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (owner_id, id)
+      );
+      CREATE TABLE IF NOT EXISTS travel_places (
+        owner_id TEXT NOT NULL,
+        id TEXT NOT NULL,
+        payload TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (owner_id, id)
+      );
+      CREATE TABLE IF NOT EXISTS destination_packs (
+        owner_id TEXT NOT NULL,
+        country_code TEXT NOT NULL,
+        payload TEXT NOT NULL,
+        downloaded_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        PRIMARY KEY (owner_id, country_code)
       );
     `);
     const collectionColumns = await database.getAllAsync<{ name: string }>(

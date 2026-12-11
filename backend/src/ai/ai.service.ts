@@ -91,6 +91,30 @@ const tools: GroqTool[] = [
       parameters: { type: 'object', properties: { destination: { type: 'string', pattern: '^[A-Za-z]{2,3}$' }, days: { type: 'integer', minimum: 1, maximum: 14 }, interests: { type: 'array', items: { type: 'string', maxLength: 50 }, maxItems: 8 } }, required: ['destination', 'days'], additionalProperties: false },
     },
   },
+  {
+    type: 'function',
+    function: {
+      name: 'saved_trips',
+      description: 'Retrieve the authenticated user’s saved trips and itinerary activities.',
+      parameters: { type: 'object', properties: {}, additionalProperties: false },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'saved_places',
+      description: 'Retrieve the authenticated user’s saved nearby places.',
+      parameters: { type: 'object', properties: {}, additionalProperties: false },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'travel_budget',
+      description: 'Retrieve actual saved trip budgets and expenses for the authenticated user.',
+      parameters: { type: 'object', properties: {}, additionalProperties: false },
+    },
+  },
 ];
 
 @Injectable()
@@ -256,6 +280,46 @@ export class AiService {
           return await this.countryTools.userFavourites(userId);
         case 'generate_itinerary':
           return await this.countryTools.itinerary(args.destination as string, args.days as number, args.interests as string[] ?? []);
+        case 'saved_trips': {
+          const trips = await this.prisma.trip.findMany({
+            where: { userId },
+            include: { activities: { orderBy: [{ day: 'asc' }, { position: 'asc' }] } },
+            orderBy: { startDate: 'asc' },
+          });
+          return trips.map(trip => ({
+            name: trip.name,
+            countryCodes: trip.countryCodes,
+            startDate: trip.startDate.toISOString(),
+            endDate: trip.endDate.toISOString(),
+            travellers: trip.travellers,
+            budget: Number(trip.budget),
+            currency: trip.currency,
+            notes: trip.notes,
+            activities: trip.activities.map(activity => ({
+              day: activity.day,
+              title: activity.title,
+              completed: activity.completed,
+            })),
+          }));
+        }
+        case 'saved_places': {
+          return await this.prisma.savedPlace.findMany({
+            where: { userId },
+            orderBy: { savedAt: 'desc' },
+            take: 50,
+            select: { name: true, category: true, address: true, latitude: true, longitude: true, rating: true, savedAt: true },
+          });
+        }
+        case 'travel_budget': {
+          const [trips, expenses] = await Promise.all([
+            this.prisma.trip.findMany({ where: { userId }, select: { name: true, budget: true, currency: true } }),
+            this.prisma.expense.findMany({ where: { userId }, select: { amount: true, currency: true, category: true, spentAt: true } }),
+          ]);
+          return {
+            trips: trips.map(trip => ({ name: trip.name, budget: Number(trip.budget), currency: trip.currency })),
+            expenses: expenses.map(expense => ({ amount: Number(expense.amount), currency: expense.currency, category: expense.category, spentAt: expense.spentAt.toISOString() })),
+          };
+        }
         default:
           return { error: 'This tool is not available.' };
       }
