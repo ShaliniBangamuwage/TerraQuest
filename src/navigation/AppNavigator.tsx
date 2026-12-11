@@ -8,7 +8,7 @@ import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { Image, Platform, Pressable, ScrollView, StatusBar, useWindowDimensions, View, Text } from 'react-native';
 import * as Network from 'expo-network';
 import { useAppDispatch, useAppSelector } from '../app/hooks';
-import { restoreSession } from '../features/auth/authSlice';
+import { clearAuthenticatedUser, restoreSession } from '../features/auth/authSlice';
 import { loadFavourites } from '../features/favourites/favouritesSlice';
 import { setThemePreference } from '../app/preferencesSlice';
 import { LoginScreen, OnboardingScreen, RegisterScreen, WelcomeScreen } from '../features/auth/AuthScreens';
@@ -27,6 +27,7 @@ import { LiveRadarScreen } from '../features/radar/LiveRadarScreen';
 import { TripPlannerScreen, OfflinePacksScreen } from '../features/travel/TravelScreens';
 import { TravelWalletScreen } from '../features/wallet/TravelWalletScreen';
 import { listDestinationPacks, listSavedPlaces, syncAccountTravelRecords } from '../services/travelStorage';
+import { onAuthenticatedSessionExpired } from '../services/api/backendApi';
 import { DigitalPassportScreen, TranslatorScreen, TravelGuardianScreen } from '../features/tools/SmartToolsScreens';
 import type { AppTabParamList, AuthStackParamList, RootStackParamList } from './types';
 import { navigationRef } from './navigationRef';
@@ -235,6 +236,10 @@ export default function AppNavigator() {
   useEffect(() => {
     void dispatch(restoreSession());
   }, [dispatch]);
+
+  useEffect(() => onAuthenticatedSessionExpired(() => {
+    dispatch(clearAuthenticatedUser());
+  }), [dispatch]);
 
   useEffect(() => {
     if (!user?.id) return;

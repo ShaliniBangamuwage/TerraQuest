@@ -29,13 +29,21 @@ export async function reverseGeocodeLocation(latitude: number, longitude: number
   return authenticatedJson<LocationAddress>(`/providers/reverse-geocode?${params.toString()}`);
 }
 
-export async function fetchNearbyPlaces(latitude: number, longitude: number, category: string): Promise<NearbyPlace[]> {
+export async function fetchNearbyPlaces(
+  latitude: number,
+  longitude: number,
+  category: string,
+  signal?: AbortSignal,
+): Promise<NearbyPlace[]> {
   const params = new URLSearchParams({
     latitude: String(latitude),
     longitude: String(longitude),
     category,
   });
-  return authenticatedJson<NearbyPlace[]>(`/providers/nearby?${params.toString()}`);
+  return authenticatedJson<NearbyPlace[]>(
+    `/providers/nearby?${params.toString()}`,
+    signal ? { signal } : {},
+  );
 }
 
 export async function fetchRoute(origin: string, destination: string, mode: 'walking' | 'driving'): Promise<RouteSummary> {

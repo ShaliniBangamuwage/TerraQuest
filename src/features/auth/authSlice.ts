@@ -36,6 +36,7 @@ const authSlice = createSlice({
     },
     clearAuthenticatedUser(state) {
       state.user = null;
+      state.restoring = false;
       state.error = null;
     },
   },

@@ -7,6 +7,7 @@ import {
   deleteDestinationPack,
   deleteTrip,
   enqueueMutation,
+  getNearbyPlacesSnapshot,
   getExchangeRateSnapshot,
   getLastKnownLocation,
   readMutationQueue,
@@ -22,6 +23,7 @@ import {
   saveEmergencyContact,
   saveJournalEntry,
   saveLastKnownLocation,
+  saveNearbyPlacesSnapshot,
   savePlace,
   saveTrip,
   syncAccountTravelRecords,
@@ -173,6 +175,31 @@ describe('offline travel persistence', () => {
 
     await expect(getLastKnownLocation('account-1')).resolves.toEqual(location);
     await expect(getLastKnownLocation('account-2')).resolves.toBeNull();
+  });
+
+  it('caches nearby provider results locally per account and nearby area', async () => {
+    const snapshot = {
+      category: 'restaurant',
+      latitude: 35.6762,
+      longitude: 139.6503,
+      fetchedAt: '2026-12-11T09:00:00.000Z',
+      places: [{
+        id: 'osm-N123',
+        name: 'Tokyo Restaurant',
+        category: 'restaurant',
+        latitude: 35.6765,
+        longitude: 139.6508,
+        mapsUrl: 'https://www.openstreetmap.org/?mlat=35.6765&mlon=139.6508',
+      }],
+    };
+    await saveNearbyPlacesSnapshot('account-1', snapshot);
+
+    await expect(getNearbyPlacesSnapshot('account-1', 'restaurant', 35.6762, 139.6503))
+      .resolves.toEqual(snapshot);
+    await expect(getNearbyPlacesSnapshot('account-2', 'restaurant', 35.6762, 139.6503))
+      .resolves.toBeNull();
+    await expect(getNearbyPlacesSnapshot('account-1', 'restaurant', 35.7, 139.65))
+      .resolves.toBeNull();
   });
 
   it('persists cached reference exchange rates separately for each account and base currency', async () => {

@@ -31,6 +31,13 @@ type OverpassElement = {
   tags?: Record<string, string>;
 };
 
+type PhotonFeature = {
+  geometry?: { coordinates?: unknown };
+  properties?: Record<string, unknown>;
+};
+
+type ProviderCircuit = { failures: number; retryAt: number };
+
 const categoryFilters: Record<string, string[]> = {
   tourist_attraction: ['tourism=attraction', 'tourism=museum', 'historic=monument'],
   restaurant: ['amenity=restaurant', 'amenity=cafe'],
@@ -47,6 +54,8 @@ const categoryFilters: Record<string, string[]> = {
 export class FreeProvidersService {
   private readonly providerRequests = new Map<string, number[]>();
   private readonly nearbyCache = new Map<string, { expiresAt: number; items: NearbyPlace[] }>();
+  private readonly nearbyRequests = new Map<string, Promise<NearbyPlace[]>>();
+  private readonly providerCircuits = new Map<string, ProviderCircuit>();
   private readonly reverseGeocodeCache = new Map<string, { expiresAt: number; address: ReverseGeocodedAddress }>();
 
   async nearbyPlaces(latitude: number, longitude: number, category = 'tourist_attraction'): Promise<NearbyPlace[]> {
@@ -56,52 +65,124 @@ export class FreeProvidersService {
     }
     const filters = categoryFilters[category];
     if (!filters) throw new BadRequestException('Unsupported nearby-place category.');
-    const cacheKey = `${latitude.toFixed(4)},${longitude.toFixed(4)},${category}`;
+    const cacheKey = `${latitude.toFixed(2)},${longitude.toFixed(2)},${category}`;
     const cached = this.nearbyCache.get(cacheKey);
     if (cached && cached.expiresAt > Date.now()) return cached.items;
-    this.enforceProviderLimit('overpass', 20);
+    if (cached) this.nearbyCache.delete(cacheKey);
+    const pending = this.nearbyRequests.get(cacheKey);
+    if (pending) return pending;
+
+    const request = this.loadNearbyPlaces(latitude, longitude, category, filters, cacheKey)
+      .finally(() => this.nearbyRequests.delete(cacheKey));
+    this.nearbyRequests.set(cacheKey, request);
+    return request;
+  }
+
+  private async loadNearbyPlaces(
+    latitude: number,
+    longitude: number,
+    category: string,
+    filters: string[],
+    cacheKey: string,
+  ): Promise<NearbyPlace[]> {
+    this.enforceProviderLimit('nearby', 20);
     const clauses = filters.map(filter => {
       const [key, value] = filter.split('=');
-      return `(nwr["${key}"="${value}"](around:5000,${latitude},${longitude});)`;
+      return `nwr["${key}"="${value}"](around:5000,${latitude},${longitude});`;
     }).join('');
-    const query = `[out:json][timeout:12];(${clauses});out center 30;`;
-    let response: Response | null = null;
+    const query = `[out:json][timeout:6];(${clauses});out center 30;`;
+    let places = await this.searchOverpass(query, latitude, longitude, category);
+
+    if (places === null || places.length === 0) {
+      const photonPlaces = await this.searchPhoton(latitude, longitude, category, filters);
+      if (photonPlaces !== null && (photonPlaces.length > 0 || places === null)) {
+        places = photonPlaces;
+      }
+    }
+    if (places === null) {
+      throw new ServiceUnavailableException('OpenStreetMap nearby providers are temporarily unavailable.');
+    }
+
+    if (this.nearbyCache.size >= 500) {
+      const oldest = this.nearbyCache.keys().next().value;
+      if (oldest) this.nearbyCache.delete(oldest);
+    }
+    this.nearbyCache.set(cacheKey, { expiresAt: Date.now() + 10 * 60_000, items: places });
+    return places;
+  }
+
+  private async searchOverpass(
+    query: string,
+    latitude: number,
+    longitude: number,
+    category: string,
+  ): Promise<NearbyPlace[] | null> {
     const endpoints = [
       'https://overpass-api.de/api/interpreter',
       'https://overpass.kumi.systems/api/interpreter',
       'https://overpass.nchc.org.tw/api/interpreter',
     ];
+    const deadline = Date.now() + 15_000;
+
     for (const endpoint of endpoints) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) break;
+      const circuit = this.providerCircuits.get(endpoint);
+      if (circuit && circuit.retryAt > Date.now()) continue;
+
       try {
-        const candidate = await fetch(`${endpoint}?data=${encodeURIComponent(query)}`, {
-          signal: AbortSignal.timeout(15_000),
-          headers: { 'User-Agent': 'TerraQuest/4.0 (offline travel companion)' },
+        const response = await fetch(endpoint, {
+          method: 'POST',
+          signal: AbortSignal.timeout(Math.min(8_000, remaining)),
+          headers: {
+            'Accept': 'application/json',
+            'Content-Type': 'application/x-www-form-urlencoded',
+            'User-Agent': 'TerraQuest/4.0 (OpenStreetMap nearby search)',
+          },
+          body: new URLSearchParams({ data: query }).toString(),
         });
-        if (candidate.ok) {
-          response = candidate;
-          break;
+        if (!response.ok) {
+          this.recordProviderFailure(endpoint, response.headers.get('Retry-After'));
+          continue;
         }
-        if (candidate.status === 429) continue;
+
+        const payload: unknown = await response.json().catch(() => null);
+        if (
+          typeof payload !== 'object' ||
+          payload === null ||
+          !('elements' in payload) ||
+          !Array.isArray(payload.elements) ||
+          ('remark' in payload && typeof payload.remark === 'string' && payload.remark.length > 0)
+        ) {
+          this.recordProviderFailure(endpoint, response.headers.get('Retry-After'));
+          continue;
+        }
+
+        this.providerCircuits.delete(endpoint);
+        return this.mapOverpassPlaces(payload.elements as OverpassElement[], latitude, longitude, category);
       } catch {
-        continue;
+        this.recordProviderFailure(endpoint);
       }
     }
-    if (!response) {
-      throw new ServiceUnavailableException('OpenStreetMap nearby search is temporarily unavailable.');
-    }
-    let payload: unknown;
-    try {
-      payload = await response.json();
-    } catch {
-      throw new ServiceUnavailableException('OpenStreetMap returned an invalid response.');
-    }
-    const elements = typeof payload === 'object' && payload !== null && 'elements' in payload &&
-      Array.isArray(payload.elements) ? payload.elements as OverpassElement[] : [];
-    const places = elements.flatMap((element): NearbyPlace[] => {
+    return null;
+  }
+
+  private mapOverpassPlaces(
+    elements: OverpassElement[],
+    latitude: number,
+    longitude: number,
+    category: string,
+  ): NearbyPlace[] {
+    return elements.flatMap((element): NearbyPlace[] => {
       const latitudeValue = element.lat ?? element.center?.lat;
       const longitudeValue = element.lon ?? element.center?.lon;
       const name = element.tags?.name?.trim();
-      if (!Number.isFinite(latitudeValue) || !Number.isFinite(longitudeValue) || !name) return [];
+      if (
+        !Number.isFinite(latitudeValue) ||
+        !Number.isFinite(longitudeValue) ||
+        !name ||
+        this.distanceMeters(latitude, longitude, latitudeValue!, longitudeValue!) > 5000
+      ) return [];
       const street = element.tags?.['addr:street'];
       const house = element.tags?.['addr:housenumber'];
       const city = element.tags?.['addr:city'];
@@ -116,10 +197,131 @@ export class FreeProvidersService {
         mapsUrl: `https://www.openstreetmap.org/?mlat=${latitudeValue}&mlon=${longitudeValue}#map=17/${latitudeValue}/${longitudeValue}`,
       }];
     }).slice(0, 30);
-    if (places.length) {
-      this.nearbyCache.set(cacheKey, { expiresAt: Date.now() + 10 * 60_000, items: places });
+  }
+
+  private async searchPhoton(
+    latitude: number,
+    longitude: number,
+    category: string,
+    filters: string[],
+  ): Promise<NearbyPlace[] | null> {
+    const endpoint = 'https://photon.komoot.io/reverse';
+    const circuit = this.providerCircuits.get(endpoint);
+    if (circuit && circuit.retryAt > Date.now()) return null;
+    this.enforceProviderLimit('photon', 10);
+
+    const url = new URL(endpoint);
+    url.searchParams.set('lat', String(latitude));
+    url.searchParams.set('lon', String(longitude));
+    url.searchParams.set('radius', '5');
+    url.searchParams.set('limit', '30');
+    filters.forEach(filter => {
+      const [key, value] = filter.split('=');
+      url.searchParams.append('osm_tag', `${key}:${value}`);
+    });
+
+    try {
+      const response = await fetch(url.toString(), {
+        signal: AbortSignal.timeout(8_000),
+        headers: {
+          'Accept': 'application/json',
+          'User-Agent': 'TerraQuest/4.0 (OpenStreetMap nearby search)',
+        },
+      });
+      if (!response.ok) {
+        this.recordProviderFailure(endpoint, response.headers.get('Retry-After'));
+        return null;
+      }
+
+      const payload: unknown = await response.json().catch(() => null);
+      if (
+        typeof payload !== 'object' ||
+        payload === null ||
+        !('features' in payload) ||
+        !Array.isArray(payload.features)
+      ) {
+        this.recordProviderFailure(endpoint, response.headers.get('Retry-After'));
+        return null;
+      }
+      this.providerCircuits.delete(endpoint);
+      const expectedTags = new Set(filters);
+      const features = payload.features as PhotonFeature[];
+      const places = features.flatMap((feature): NearbyPlace[] => {
+        const coordinates = feature.geometry?.coordinates;
+        const properties = feature.properties;
+        if (!Array.isArray(coordinates) || coordinates.length < 2 || !properties) return [];
+        const longitudeValue = coordinates[0];
+        const latitudeValue = coordinates[1];
+        const key = properties.osm_key;
+        const value = properties.osm_value;
+        const name = typeof properties.name === 'string' ? properties.name.trim() : '';
+        if (
+          typeof latitudeValue !== 'number' ||
+          typeof longitudeValue !== 'number' ||
+          !Number.isFinite(latitudeValue) ||
+          !Number.isFinite(longitudeValue) ||
+          !name ||
+          typeof key !== 'string' ||
+          typeof value !== 'string' ||
+          !expectedTags.has(`${key}=${value}`) ||
+          this.distanceMeters(latitude, longitude, latitudeValue, longitudeValue) > 5000
+        ) return [];
+
+        const address = [
+          properties.housenumber,
+          properties.street,
+          properties.city ?? properties.locality ?? properties.district,
+        ].filter((part): part is string => typeof part === 'string' && part.length > 0).join(' ').trim();
+        const osmId = properties.osm_id;
+        const osmType = properties.osm_type;
+        const id = typeof osmId === 'number'
+          ? `osm-${typeof osmType === 'string' ? osmType : 'P'}${osmId}`
+          : `osm-${latitudeValue}-${longitudeValue}`;
+        return [{
+          id,
+          name,
+          category,
+          ...(address ? { address } : {}),
+          latitude: latitudeValue,
+          longitude: longitudeValue,
+          mapsUrl: `https://www.openstreetmap.org/?mlat=${latitudeValue}&mlon=${longitudeValue}#map=17/${latitudeValue}/${longitudeValue}`,
+        }];
+      });
+      return [...new Map(places.map(place => [place.id, place])).values()].slice(0, 30);
+    } catch {
+      this.recordProviderFailure(endpoint);
+      return null;
     }
-    return places;
+  }
+
+  private recordProviderFailure(endpoint: string, retryAfter?: string | null): void {
+    const failures = Math.min((this.providerCircuits.get(endpoint)?.failures ?? 0) + 1, 7);
+    const exponentialDelay = Math.min(120_000, 1000 * (2 ** failures));
+    const retryDelay = this.parseRetryAfter(retryAfter);
+    this.providerCircuits.set(endpoint, {
+      failures,
+      retryAt: Date.now() + Math.max(exponentialDelay, retryDelay),
+    });
+  }
+
+  private parseRetryAfter(value?: string | null): number {
+    if (!value) return 0;
+    const seconds = Number(value);
+    const retryAt = Number.isFinite(seconds)
+      ? Date.now() + seconds * 1000
+      : Date.parse(value);
+    if (!Number.isFinite(retryAt)) return 0;
+    return Math.max(0, Math.min(10 * 60_000, retryAt - Date.now()));
+  }
+
+  private distanceMeters(fromLatitude: number, fromLongitude: number, toLatitude: number, toLongitude: number): number {
+    const radians = (degrees: number) => degrees * Math.PI / 180;
+    const deltaLatitude = radians(toLatitude - fromLatitude);
+    const deltaLongitude = radians(toLongitude - fromLongitude);
+    const a = Math.sin(deltaLatitude / 2) ** 2 +
+      Math.cos(radians(fromLatitude)) * Math.cos(radians(toLatitude)) *
+      Math.sin(deltaLongitude / 2) ** 2;
+    return 6_371_000 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
   }
 
   async reverseGeocode(latitude: number, longitude: number): Promise<ReverseGeocodedAddress> {

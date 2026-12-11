@@ -25,12 +25,36 @@ export const API_BASE_URL = (
 const WEB_SIGNOUT_MARKER = 'terraquest.auth.signed-out';
 const CACHED_USER_KEY = 'terraquest.auth.cached-user.v1';
 let refreshPromise: Promise<TokenResponse | null> | null = null;
+let sessionExpirationTask: Promise<void> | null = null;
+let sessionExpired = false;
+const sessionExpirationListeners = new Set<() => void>();
 
 export class ApiResponseError extends Error {
   constructor(message: string, readonly status: number) {
     super(message);
     this.name = 'ApiResponseError';
   }
+}
+
+export function onAuthenticatedSessionExpired(listener: () => void): () => void {
+  sessionExpirationListeners.add(listener);
+  return () => sessionExpirationListeners.delete(listener);
+}
+
+function invalidateSession(): Promise<void> {
+  if (sessionExpired) return Promise.resolve();
+  if (!sessionExpirationTask) {
+    sessionExpirationTask = (async () => {
+      await clearSessionCredentials();
+      await clearCachedAuthenticatedUser();
+      if (Platform.OS === 'web') await AsyncStorage.setItem(WEB_SIGNOUT_MARKER, 'true');
+      sessionExpired = true;
+      sessionExpirationListeners.forEach(listener => listener());
+    })().finally(() => {
+      sessionExpirationTask = null;
+    });
+  }
+  return sessionExpirationTask;
 }
 
 function isApiUser(value: unknown): value is ApiUser {
@@ -94,6 +118,7 @@ async function tokenRequest(path: string, body?: unknown): Promise<TokenResponse
   if (response.status === 401) return null;
   if (!response.ok) throw await responseError(response);
   const result = await response.json() as TokenResponse;
+  sessionExpired = false;
   if (Platform.OS !== 'web' && result.accessToken && result.refreshToken) {
     await storeSessionCredentials({
       accessToken: result.accessToken,
@@ -138,18 +163,17 @@ async function refreshSession(): Promise<TokenResponse | null> {
 }
 
 export async function restoreBackendSession(): Promise<ApiUser | null> {
+  let cachedUser: ApiUser | null = null;
   if (Platform.OS === 'web') {
     if (await AsyncStorage.getItem(WEB_SIGNOUT_MARKER) === 'true') return null;
-    const cachedUser = await readCachedAuthenticatedUser();
+    cachedUser = await readCachedAuthenticatedUser();
     if (!cachedUser) return null;
   }
   if (Platform.OS !== 'web' && !(await readSessionCredentials())) return null;
   try {
     const response = await authenticatedRequest('/auth/me', { method: 'GET' });
     if (response.status === 401) {
-      await clearSessionCredentials();
-      await clearCachedAuthenticatedUser();
-      if (Platform.OS === 'web') await AsyncStorage.setItem(WEB_SIGNOUT_MARKER, 'true');
+      await invalidateSession();
       return null;
     }
     if (!response.ok) throw await responseError(response);
@@ -158,7 +182,12 @@ export async function restoreBackendSession(): Promise<ApiUser | null> {
     await cacheAuthenticatedUser(user);
     return user;
   } catch (error) {
-    if (error instanceof TypeError) return readCachedAuthenticatedUser();
+    if (
+      error instanceof TypeError ||
+      (error instanceof ApiResponseError && error.status >= 500)
+    ) {
+      return cachedUser ?? readCachedAuthenticatedUser();
+    }
     throw error;
   }
 }
@@ -180,7 +209,7 @@ export async function authenticatedRequest(
   if (response.status !== 401 || !retryAfterRefresh) return response;
   const refreshed = await refreshSession();
   if (!refreshed) {
-    if (Platform.OS !== 'web') await clearSessionCredentials();
+    await invalidateSession();
     return response;
   }
   return authenticatedRequest(path, init, false);

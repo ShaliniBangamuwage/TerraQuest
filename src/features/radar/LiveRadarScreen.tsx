@@ -8,18 +8,26 @@ import { useAppSelector } from '../../app/hooks';
 import { useTheme } from '../../theme/ThemeProvider';
 import { BrandHeader, ScreenIntro, SkeletonBlock } from '../../shared/components/ExpeditionUI';
 import { getLayout } from '../../theme/tokens';
+import { ApiResponseError } from '../../services/api/backendApi';
 import { fetchNearbyPlaces, fetchRoute, reverseGeocodeLocation, type NearbyPlace } from '../../services/api/travelApi';
 import { getForegroundLocationFix } from '../../services/foregroundLocation';
 import { formatDistance, getDistanceMeters } from './radarUtils';
 import {
   consumeSavedPlaceCleanupNotice,
+  getNearbyPlacesSnapshot,
   getLastKnownLocation,
   listSavedPlaces,
   removePlace,
+  saveNearbyPlacesSnapshot,
   saveLastKnownLocation,
   savePlace,
   type SavedPlace,
 } from '../../services/travelStorage';
+
+type RadarLocation = {
+  coords: { latitude: number; longitude: number; accuracy: number | null };
+  timestamp: number;
+};
 
 const categories = [
   ['tourist_attraction', 'Attractions'],
@@ -41,19 +49,21 @@ export function LiveRadarScreen({ navigation }: NativeStackScreenProps<RootStack
   const ownerId = useAppSelector(state => state.auth.user?.id ?? 'guest');
   const countryCatalogue = useAppSelector(state => state.countries.items);
   const [permission, setPermission] = useState<'checking' | 'granted' | 'denied' | 'unavailable'>('checking');
-  const [location, setLocation] = useState<{
-    coords: { latitude: number; longitude: number; accuracy: number | null };
-    timestamp: number;
-  } | null>(null);
+  const [location, setLocation] = useState<RadarLocation | null>(null);
+  const [nearbyLocation, setNearbyLocation] = useState<RadarLocation | null>(null);
   const [address, setAddress] = useState<{ city?: string | null; subregion?: string | null; region?: string | null; country?: string | null } | null>(null);
   const [addressUnavailable, setAddressUnavailable] = useState(false);
   const [category, setCategory] = useState<(typeof categories)[number][0]>('tourist_attraction');
   const [routeMode, setRouteMode] = useState<'walking' | 'driving'>('walking');
   const [routeSummary, setRouteSummary] = useState<string | null>(null);
   const [places, setPlaces] = useState<NearbyPlace[]>([]);
+  const [placesUpdatedAt, setPlacesUpdatedAt] = useState<string | null>(null);
+  const [showingCachedPlaces, setShowingCachedPlaces] = useState(false);
+  const [providerUnavailable, setProviderUnavailable] = useState(false);
   const [now, setNow] = useState(Date.now);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [retryNonce, setRetryNonce] = useState(0);
   const [savedCount, setSavedCount] = useState(0);
   const [savedPlaceBookmarks, setSavedPlaceBookmarks] = useState<SavedPlace[]>([]);
   const [placeCleanupNotice, setPlaceCleanupNotice] = useState(false);
@@ -61,6 +71,8 @@ export function LiveRadarScreen({ navigation }: NativeStackScreenProps<RootStack
   const geocodeSequenceRef = useRef(0);
   const locationWriteRef = useRef<Promise<void>>(Promise.resolve());
   const latestLocationTimestampRef = useRef(0);
+  const nearbyCenterRef = useRef<{ latitude: number; longitude: number } | null>(null);
+  const geocodeCenterRef = useRef<{ latitude: number; longitude: number } | null>(null);
 
   useEffect(() => {
     addressRef.current = address;
@@ -97,14 +109,36 @@ export function LiveRadarScreen({ navigation }: NativeStackScreenProps<RootStack
       timestamp: next.timestamp,
     };
     setLocation(saved);
-    const sequence = ++geocodeSequenceRef.current;
-    if (reverseGeocode) {
+    const lastNearbyCenter = nearbyCenterRef.current;
+    const nearbyMovement = lastNearbyCenter
+      ? getDistanceMeters(lastNearbyCenter, saved.coords)
+      : null;
+    if (
+      nearbyMovement === null ||
+      nearbyMovement >= 100
+    ) {
+      nearbyCenterRef.current = saved.coords;
+      setNearbyLocation(saved);
+    }
+    const lastGeocodeCenter = geocodeCenterRef.current;
+    const geocodeMovement = lastGeocodeCenter
+      ? getDistanceMeters(lastGeocodeCenter, saved.coords)
+      : null;
+    const shouldReverseGeocode = reverseGeocode && (
+      geocodeMovement === null ||
+      geocodeMovement >= 250
+    );
+    const sequence = shouldReverseGeocode
+      ? ++geocodeSequenceRef.current
+      : geocodeSequenceRef.current;
+    if (shouldReverseGeocode) {
+      geocodeCenterRef.current = saved.coords;
       addressRef.current = null;
       setAddress(null);
       setAddressUnavailable(false);
     }
-    persistLocation(next, reverseGeocode ? null : addressRef.current);
-    if (!reverseGeocode) return;
+    persistLocation(next, shouldReverseGeocode ? null : addressRef.current);
+    if (!shouldReverseGeocode) return;
     if (Platform.OS === 'web') {
       void reverseGeocodeLocation(next.coords.latitude, next.coords.longitude).then(nextAddress => {
         if (sequence !== geocodeSequenceRef.current) return;
@@ -189,11 +223,15 @@ export function LiveRadarScreen({ navigation }: NativeStackScreenProps<RootStack
         ...(cached.region !== undefined ? { region: cached.region } : {}),
         ...(cached.country !== undefined ? { country: cached.country } : {}),
       };
-      addressRef.current = cachedAddress;
-      setLocation({
+      const cachedLocation = {
         coords: { latitude: cached.latitude, longitude: cached.longitude, accuracy: cached.accuracy },
         timestamp: cached.timestamp,
-      });
+      };
+      nearbyCenterRef.current = cachedLocation.coords;
+      if (Object.values(cachedAddress).some(Boolean)) geocodeCenterRef.current = cachedLocation.coords;
+      addressRef.current = cachedAddress;
+      setLocation(cachedLocation);
+      setNearbyLocation(cachedLocation);
       setAddress(cachedAddress);
     }).catch(cause => {
       setError(cause instanceof Error ? `Last known position could not be loaded: ${cause.message}` : 'Last known position could not be loaded.');
@@ -232,34 +270,86 @@ export function LiveRadarScreen({ navigation }: NativeStackScreenProps<RootStack
   }, [permission, ownerId, isFocused, applyLocation]);
 
   useEffect(() => {
-    if (!location) return;
+    if (!nearbyLocation) return;
     let active = true;
+    const controller = new AbortController();
     const timer = setTimeout(() => {
       setLoading(true);
       setError(null);
+      setProviderUnavailable(false);
       setRouteSummary(null);
-      fetchNearbyPlaces(location.coords.latitude, location.coords.longitude, category)
-        .then(items => { if (active) setPlaces(items); })
-        .catch(async () => {
+      void (async () => {
+        try {
+          const items = await fetchNearbyPlaces(
+            nearbyLocation.coords.latitude,
+            nearbyLocation.coords.longitude,
+            category,
+            controller.signal,
+          );
           if (!active) return;
+          const fetchedAt = new Date().toISOString();
+          setPlaces(items);
+          setPlacesUpdatedAt(items.length > 0 ? fetchedAt : null);
+          setShowingCachedPlaces(false);
+          setError(null);
+          setProviderUnavailable(false);
           try {
-            const saved = await listSavedPlaces(ownerId);
+            await saveNearbyPlacesSnapshot(ownerId, {
+              category,
+              latitude: nearbyLocation.coords.latitude,
+              longitude: nearbyLocation.coords.longitude,
+              fetchedAt,
+              places: items,
+            });
+          } catch (storageError) {
             if (active) {
-              setSavedPlaceBookmarks(saved);
-              setSavedCount(saved.length);
-              setPlaces([]);
-              setError(saved.some(place => place.provider === 'osm' && place.placeId)
-                ? 'Live places are unavailable. Saved OpenStreetMap place references remain available, but live details are not cached.'
-                : 'Nearby live places require an internet connection and an available OpenStreetMap provider.');
+              const details = storageError instanceof Error ? ` ${storageError.message}` : '';
+              setError(`Nearby places loaded, but the offline copy could not be saved.${details}`);
             }
-          } catch {
-            if (active) setError('Nearby places are unavailable, and saved places could not be read from local storage.');
           }
-        })
-        .finally(() => { if (active) setLoading(false); });
-    }, 0);
-    return () => { active = false; clearTimeout(timer); };
-  }, [location, category, ownerId]);
+        } catch (cause) {
+          if (!active || controller.signal.aborted) return;
+          try {
+            const cached = await getNearbyPlacesSnapshot(
+              ownerId,
+              category,
+              nearbyLocation.coords.latitude,
+              nearbyLocation.coords.longitude,
+            );
+            if (!active) return;
+            if (cached?.places.length) {
+              setPlaces(cached.places);
+              setPlacesUpdatedAt(cached.fetchedAt);
+              setShowingCachedPlaces(true);
+              setError(`Live nearby providers are unavailable. Showing cached OpenStreetMap results from ${new Date(cached.fetchedAt).toLocaleString()}.`);
+            } else {
+              setPlaces([]);
+              setPlacesUpdatedAt(null);
+              setShowingCachedPlaces(false);
+              setError(cause instanceof ApiResponseError && cause.status === 401
+                ? 'Your account session has expired. Sign in again to search for nearby places.'
+                : cause instanceof ApiResponseError && cause.status === 429
+                  ? 'Nearby search is rate limited. Wait briefly, then retry or search OpenStreetMap directly.'
+                  : `Nearby providers are unavailable and no cached results are available for this location. ${cause instanceof Error ? cause.message : 'Request failed.'}`);
+            }
+          } catch (storageError) {
+            if (active) {
+              const details = storageError instanceof Error ? ` ${storageError.message}` : '';
+              setError(`Nearby providers are unavailable, and cached results could not be loaded.${details}`);
+            }
+          }
+          setProviderUnavailable(true);
+        } finally {
+          if (active) setLoading(false);
+        }
+      })();
+    }, 350);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [nearbyLocation, category, ownerId, retryNonce]);
 
   async function saveNearby(place: NearbyPlace) {
     try {
@@ -293,6 +383,21 @@ export function LiveRadarScreen({ navigation }: NativeStackScreenProps<RootStack
       setError(null);
     } catch (cause) {
       setError(cause instanceof Error ? `Saved place reference could not be removed: ${cause.message}` : 'Saved place reference could not be removed.');
+    }
+  }
+
+  async function searchNearbyOnOpenStreetMap() {
+    if (!nearbyLocation) return;
+    const label = categories.find(([value]) => value === category)?.[1] ?? 'Places';
+    const query = encodeURIComponent(
+      `${label} near ${nearbyLocation.coords.latitude}, ${nearbyLocation.coords.longitude}`,
+    );
+    try {
+      await Linking.openURL(`https://www.openstreetmap.org/search?query=${query}`);
+    } catch (cause) {
+      setError(cause instanceof Error
+        ? `OpenStreetMap search could not be opened: ${cause.message}`
+        : 'OpenStreetMap search could not be opened.');
     }
   }
 
@@ -428,13 +533,35 @@ export function LiveRadarScreen({ navigation }: NativeStackScreenProps<RootStack
       {error ? (
         <View style={{ borderRadius: radii[16], backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, padding: spacing[16] }}>
           <Text accessibilityRole="alert" style={{ color: colors.offline }}>{error}</Text>
+          {providerUnavailable ? (
+            <View style={{ flexDirection: 'row', gap: spacing[8], marginTop: spacing[12] }}>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setRetryNonce(value => value + 1)}
+                style={{ minHeight: 44, borderRadius: radii[12], backgroundColor: colors.accent, paddingHorizontal: spacing[16], alignItems: 'center', justifyContent: 'center' }}
+              >
+                <Text style={{ color: colors.onAccent, fontWeight: '800' }}>Retry</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => void searchNearbyOnOpenStreetMap()}
+                style={{ minHeight: 44, borderRadius: radii[12], borderWidth: 1, borderColor: colors.border, paddingHorizontal: spacing[16], alignItems: 'center', justifyContent: 'center' }}
+              >
+                <Text style={{ color: colors.text, fontWeight: '700' }}>Search OpenStreetMap</Text>
+              </Pressable>
+            </View>
+          ) : null}
         </View>
       ) : null}
       {loading ? (
         <View style={{ gap: spacing[12] }}>{[0, 1, 2].map(value => <SkeletonBlock key={value} height={92} />)}</View>
       ) : (
         <View style={{ gap: spacing[12] }}>
-          {places.length > 0 ? <Text style={{ color: colors.secondary, fontSize: 11, textAlign: 'right' }}>OpenStreetMap</Text> : null}
+          {places.length > 0 ? (
+            <Text style={{ color: colors.secondary, fontSize: 11, textAlign: 'right' }}>
+              {showingCachedPlaces ? 'Cached results' : 'Last updated'} · {placesUpdatedAt ? new Date(placesUpdatedAt).toLocaleString() : ''} · © OpenStreetMap contributors
+            </Text>
+          ) : null}
           {places.map(place => {
             const distance = location ? getDistanceMeters(location.coords, {
               latitude: place.latitude,
@@ -463,7 +590,7 @@ export function LiveRadarScreen({ navigation }: NativeStackScreenProps<RootStack
               </View>
             );
           })}
-          {!loading && location && places.length === 0 ? (
+          {!loading && !error && location && places.length === 0 ? (
             <Text style={{ color: colors.secondary, textAlign: 'center', padding: spacing[24] }}>No nearby places were returned for this category.</Text>
           ) : null}
         </View>

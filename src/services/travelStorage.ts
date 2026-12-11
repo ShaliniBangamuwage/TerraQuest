@@ -103,6 +103,22 @@ export type LastKnownLocation = {
   country?: string;
 };
 
+export type NearbyPlaceSnapshot = {
+  category: string;
+  latitude: number;
+  longitude: number;
+  fetchedAt: string;
+  places: {
+    id: string;
+    name: string;
+    category: string;
+    address?: string;
+    latitude: number;
+    longitude: number;
+    mapsUrl: string;
+  }[];
+};
+
 export type EmergencyContactRecord = { id: string; remoteId?: string; label: string; phone: string };
 export type TravelJournalEntry = {
   id: string;
@@ -114,6 +130,7 @@ export type TravelJournalEntry = {
 
 const queueKey = (ownerId: string) => `terraquest.mutations.v1.${ownerId}`;
 const lastKnownLocationKey = (ownerId: string) => `terraquest.last-known-location.v1.${ownerId}`;
+const nearbyPlacesKey = (ownerId: string, category: string) => `terraquest.nearby.v1.${ownerId}.${category}`;
 const emergencyContactsKey = (ownerId: string) => `terraquest.guardian.contacts.v1.${ownerId}`;
 const journalEntriesKey = (ownerId: string) => `terraquest.passport.entries.v1.${ownerId}`;
 const exchangeRatesKey = (ownerId: string, base: string) => `terraquest.exchange-rates.v1.${ownerId}.${base}`;
@@ -355,6 +372,128 @@ export async function getLastKnownLocation(ownerId: string): Promise<LastKnownLo
       ...(typeof value.city === 'string' ? { city: value.city } : {}),
       ...(typeof value.region === 'string' ? { region: value.region } : {}),
       ...(typeof value.country === 'string' ? { country: value.country } : {}),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function saveNearbyPlacesSnapshot(
+  ownerId: string,
+  snapshot: NearbyPlaceSnapshot,
+): Promise<void> {
+  if (
+    !snapshot.category ||
+    !Number.isFinite(snapshot.latitude) ||
+    snapshot.latitude < -90 ||
+    snapshot.latitude > 90 ||
+    !Number.isFinite(snapshot.longitude) ||
+    snapshot.longitude < -180 ||
+    snapshot.longitude > 180 ||
+    !Number.isFinite(Date.parse(snapshot.fetchedAt)) ||
+    !Array.isArray(snapshot.places) ||
+    snapshot.places.length > 30 ||
+    snapshot.places.some(place =>
+      !place.id ||
+      !place.name ||
+      !place.category ||
+      !Number.isFinite(place.latitude) ||
+      place.latitude < -90 ||
+      place.latitude > 90 ||
+      !Number.isFinite(place.longitude) ||
+      place.longitude < -180 ||
+      place.longitude > 180 ||
+      !place.mapsUrl,
+    )
+  ) {
+    throw new Error('Cannot save an invalid nearby-place snapshot.');
+  }
+  await AsyncStorage.setItem(nearbyPlacesKey(ownerId, snapshot.category), JSON.stringify(snapshot));
+}
+
+export async function getNearbyPlacesSnapshot(
+  ownerId: string,
+  category: string,
+  latitude: number,
+  longitude: number,
+): Promise<NearbyPlaceSnapshot | null> {
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+    throw new Error('Cannot read nearby places for an invalid location.');
+  }
+  const stored = await AsyncStorage.getItem(nearbyPlacesKey(ownerId, category));
+  if (!stored) return null;
+  try {
+    const snapshot: unknown = JSON.parse(stored);
+    if (
+      typeof snapshot !== 'object' ||
+      snapshot === null ||
+      !('category' in snapshot) ||
+      typeof snapshot.category !== 'string' ||
+      snapshot.category !== category ||
+      !('latitude' in snapshot) ||
+      typeof snapshot.latitude !== 'number' ||
+      !Number.isFinite(snapshot.latitude) ||
+      snapshot.latitude < -90 ||
+      snapshot.latitude > 90 ||
+      !('longitude' in snapshot) ||
+      typeof snapshot.longitude !== 'number' ||
+      !Number.isFinite(snapshot.longitude) ||
+      snapshot.longitude < -180 ||
+      snapshot.longitude > 180 ||
+      !('fetchedAt' in snapshot) ||
+      typeof snapshot.fetchedAt !== 'string' ||
+      !Number.isFinite(Date.parse(snapshot.fetchedAt)) ||
+      Date.now() - Date.parse(snapshot.fetchedAt) > 7 * 24 * 60 * 60_000 ||
+      Date.parse(snapshot.fetchedAt) > Date.now() + 60_000 ||
+      !('places' in snapshot) ||
+      !Array.isArray(snapshot.places) ||
+      snapshot.places.length > 30
+    ) return null;
+
+    const radians = (degrees: number) => degrees * Math.PI / 180;
+    const deltaLatitude = radians(snapshot.latitude - latitude);
+    const deltaLongitude = radians(snapshot.longitude - longitude);
+    const distanceFactor = Math.sin(deltaLatitude / 2) ** 2 +
+      Math.cos(radians(latitude)) * Math.cos(radians(snapshot.latitude)) *
+      Math.sin(deltaLongitude / 2) ** 2;
+    const distance = 6_371_000 * 2 * Math.atan2(
+      Math.sqrt(distanceFactor),
+      Math.sqrt(1 - distanceFactor),
+    );
+    if (distance > 1000) return null;
+
+    const places = snapshot.places.filter((place): place is NearbyPlaceSnapshot['places'][number] =>
+      typeof place === 'object' &&
+      place !== null &&
+      'id' in place &&
+      typeof place.id === 'string' &&
+      'name' in place &&
+      typeof place.name === 'string' &&
+      'category' in place &&
+      typeof place.category === 'string' &&
+      place.category === category &&
+      (!('address' in place) || typeof place.address === 'string') &&
+      'latitude' in place &&
+      typeof place.latitude === 'number' &&
+      Number.isFinite(place.latitude) &&
+      place.latitude >= -90 &&
+      place.latitude <= 90 &&
+      'longitude' in place &&
+      typeof place.longitude === 'number' &&
+      Number.isFinite(place.longitude) &&
+      place.longitude >= -180 &&
+      place.longitude <= 180 &&
+      'mapsUrl' in place &&
+      typeof place.mapsUrl === 'string' &&
+      place.mapsUrl.length > 0,
+    );
+    if (places.length !== snapshot.places.length) return null;
+    return {
+      category: snapshot.category,
+      latitude: snapshot.latitude,
+      longitude: snapshot.longitude,
+      fetchedAt: snapshot.fetchedAt,
+      places,
     };
   } catch {
     return null;

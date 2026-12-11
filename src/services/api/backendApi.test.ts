@@ -1,0 +1,90 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import {
+  authenticatedRequest,
+  onAuthenticatedSessionExpired,
+  restoreBackendSession,
+} from './backendApi';
+
+jest.mock('react-native', () => ({ Platform: { OS: 'web' } }));
+jest.mock('@react-native-async-storage/async-storage', () =>
+  require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
+);
+jest.mock('../storage/secureSessionStorage', () => ({
+  clearSessionCredentials: jest.fn().mockResolvedValue(undefined),
+  readSessionCredentials: jest.fn().mockResolvedValue(null),
+  storeSessionCredentials: jest.fn().mockResolvedValue(undefined),
+}));
+
+const cachedUser = {
+  id: 'user-1',
+  email: 'explorer@example.test',
+  fullName: 'Terra Explorer',
+};
+
+describe('backend authentication requests', () => {
+  beforeEach(async () => {
+    await AsyncStorage.clear();
+    jest.restoreAllMocks();
+  });
+
+  it('shares one refresh request and clears an expired web session after a 401', async () => {
+    await AsyncStorage.setItem('terraquest.auth.cached-user.v1', JSON.stringify(cachedUser));
+    const fetch = jest.spyOn(globalThis, 'fetch');
+    let refreshRequests = 0;
+    fetch.mockImplementation(async input => {
+      if (String(input).endsWith('/auth/refresh')) refreshRequests += 1;
+      return new Response(JSON.stringify({ message: 'Session expired' }), { status: 401 });
+    });
+    const expired = jest.fn();
+    const unsubscribe = onAuthenticatedSessionExpired(expired);
+
+    const responses = await Promise.all([
+      authenticatedRequest('/travel/trips'),
+      authenticatedRequest('/travel/emergency-contacts'),
+    ]);
+
+    expect(responses.map(response => response.status)).toEqual([401, 401]);
+    expect(refreshRequests).toBe(1);
+    expect(expired).toHaveBeenCalledTimes(1);
+    await expect(AsyncStorage.getItem('terraquest.auth.cached-user.v1')).resolves.toBeNull();
+    await expect(AsyncStorage.getItem('terraquest.auth.signed-out')).resolves.toBe('true');
+    unsubscribe();
+  });
+
+  it('keeps the cached profile when session restoration hits a temporary server failure', async () => {
+    await AsyncStorage.setItem('terraquest.auth.cached-user.v1', JSON.stringify(cachedUser));
+    const fetch = jest.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ message: 'Account services are temporarily unavailable.' }), {
+        status: 503,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+
+    await expect(restoreBackendSession()).resolves.toEqual(cachedUser);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await expect(AsyncStorage.getItem('terraquest.auth.cached-user.v1')).resolves.toBe(JSON.stringify(cachedUser));
+  });
+
+  it('retries protected requests once after a successful shared refresh', async () => {
+    const fetch = jest.spyOn(globalThis, 'fetch');
+    let refreshRequests = 0;
+    let protectedRequests = 0;
+    fetch.mockImplementation(async input => {
+      if (String(input).endsWith('/auth/refresh')) {
+        refreshRequests += 1;
+        return new Response(JSON.stringify({ user: cachedUser }), { status: 200 });
+      }
+      protectedRequests += 1;
+      return new Response('{}', { status: protectedRequests <= 2 ? 401 : 200 });
+    });
+
+    const responses = await Promise.all([
+      authenticatedRequest('/travel/trips'),
+      authenticatedRequest('/travel/emergency-contacts'),
+    ]);
+
+    expect(responses.map(response => response.status)).toEqual([200, 200]);
+    expect(refreshRequests).toBe(1);
+    expect(protectedRequests).toBe(4);
+  });
+});
