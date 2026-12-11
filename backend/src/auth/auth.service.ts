@@ -180,27 +180,25 @@ export class AuthService {
     const nextSessionId = randomUUID();
     const tokens = await this.createTokenPair(user, nextSessionId);
     const refreshExpiresAt = this.refreshExpiry();
-    await this.prisma.$transaction(async transaction => {
-      const revoked = await transaction.refreshSession.updateMany({
-        where: {
-          id: session.id,
-          userId: claims.sub,
-          tokenHash: hashToken(token),
-          revokedAt: null,
-          expiresAt: { gt: new Date() },
-        },
-        data: { revokedAt: new Date() },
-      });
-      if (revoked.count !== 1) throw new UnauthorizedException('Refresh token has already been used');
-      await transaction.refreshSession.create({
-        data: {
-          id: nextSessionId,
-          userId: user.id,
-          tokenHash: hashToken(tokens.refreshToken),
-          expiresAt: refreshExpiresAt,
-          userAgent: userAgent?.slice(0, 400),
-        },
-      });
+    const revoked = await this.prisma.refreshSession.updateMany({
+      where: {
+        id: session.id,
+        userId: claims.sub,
+        tokenHash: hashToken(token),
+        revokedAt: null,
+        expiresAt: { gt: new Date() },
+      },
+      data: { revokedAt: new Date() },
+    });
+    if (revoked.count !== 1) throw new UnauthorizedException('Refresh token has already been used');
+    await this.prisma.refreshSession.create({
+      data: {
+        id: nextSessionId,
+        userId: user.id,
+        tokenHash: hashToken(tokens.refreshToken),
+        expiresAt: refreshExpiresAt,
+        userAgent: userAgent?.slice(0, 400),
+      },
     });
     return { ...tokens, user, sessionId: nextSessionId, refreshExpiresAt };
   }

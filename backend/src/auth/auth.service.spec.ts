@@ -4,6 +4,7 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { Prisma } from '@prisma/client';
 import * as argon2 from 'argon2';
+import { createHash } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuthService } from './auth.service';
 
@@ -24,9 +25,11 @@ describe('AuthService', () => {
     },
     refreshSession: {
       create: jest.fn(),
+      findUnique: jest.fn(),
+      updateMany: jest.fn(),
     },
   };
-  const jwt = { signAsync: jest.fn() };
+  const jwt = { signAsync: jest.fn(), verifyAsync: jest.fn() };
   const config = {
     getOrThrow: jest.fn((key: string) => key),
     get: jest.fn((_key: string, defaultValue: string | number) => defaultValue),
@@ -112,6 +115,39 @@ describe('AuthService', () => {
     await expect(service.login({ email: 'unknown@example.com', password: 'incorrect' }))
       .rejects.toBeInstanceOf(UnauthorizedException);
     expect(prisma.refreshSession.create).not.toHaveBeenCalled();
+  });
+
+  it('rotates refresh sessions without an interactive transaction', async () => {
+    const refreshToken = 'refresh-token';
+    jwt.verifyAsync.mockResolvedValue({
+      typ: 'refresh',
+      sub: 'user-id',
+      sid: 'session-id',
+    });
+    prisma.refreshSession.findUnique.mockResolvedValue({
+      id: 'session-id',
+      userId: 'user-id',
+      revokedAt: null,
+      expiresAt: new Date(Date.now() + 60_000),
+      tokenHash: createHash('sha256').update(refreshToken).digest('hex'),
+    });
+    prisma.user.findUnique.mockResolvedValue({
+      id: 'user-id',
+      email: 'travel@example.com',
+      fullName: 'Terra Explorer',
+    });
+    prisma.refreshSession.updateMany.mockResolvedValue({ count: 1 });
+    prisma.refreshSession.create.mockResolvedValue({});
+    jwt.signAsync
+      .mockResolvedValueOnce('next-access-token')
+      .mockResolvedValueOnce('next-refresh-token');
+
+    await expect(service.refresh(refreshToken, 'runtime-check')).resolves.toMatchObject({
+      accessToken: 'next-access-token',
+      refreshToken: 'next-refresh-token',
+    });
+    expect(prisma.refreshSession.updateMany).toHaveBeenCalledTimes(1);
+    expect(prisma.refreshSession.create).toHaveBeenCalledTimes(1);
   });
 
   it('does not link a Google identity to an existing account by matching email', async () => {
