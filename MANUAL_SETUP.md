@@ -170,3 +170,68 @@ npx prisma migrate status
 ```
 
 Database migration commands contact the configured database. Do not run them against a production or Neon database unless you intend to apply the checked-in migrations and have confirmed the target.
+
+## 9. Final physical-device and account verification checklist
+
+Complete these checks after the credentials above are configured. All items marked required are unavailable until your account, provider credentials or physical Android device are available.
+
+- [ ] **Database and migrations (required)**
+  - Start the backend and confirm `http://localhost:3000/api/health` returns HTTP 200.
+  - Apply the checked-in migrations with `npm --prefix backend run db:migrate`.
+  - Confirm `npx --prefix backend prisma migrate status` reports the migrations as applied.
+- [ ] **Expo Go on Android (required)**
+  - Set `EXPO_PUBLIC_API_URL=http://<COMPUTER-LAN-IP>:3000/api`.
+  - Run `npm start -- --go --lan`.
+  - Scan the QR code from the Expo Go app while the phone and computer use the same network.
+  - Verify login, country discovery, favourites and navigation open correctly.
+- [ ] **Foreground GPS (required physical check)**
+  - Open Live Radar on the phone.
+  - Approve foreground location permission.
+  - Confirm latitude, longitude, accuracy, timestamp and country/city are shown.
+  - Deny permission once and confirm TerraQuest shows the denial state without crashing.
+  - Disable location services and confirm the unavailable-location state is shown.
+- [ ] **Google Places and Routes (optional, usage-metered)**
+  - Configure `GOOGLE_PLACES_API_KEY` and `GOOGLE_ROUTES_API_KEY`.
+  - Enable Places API (New) and Routes API.
+  - Open Live Radar and verify real nearby results for the phone's actual position.
+  - Select walking and driving routes and verify real distances/durations or a provider error state.
+- [ ] **Cloud Translation (optional, usage-metered)**
+  - Enable Cloud Translation API and set `GOOGLE_TRANSLATE_API_KEY`.
+  - Translate text using source-language auto-detection and a selected target language.
+  - Verify an actual translated result; do not treat the offline phrase list as a translation-provider success.
+- [ ] **Google OAuth and account linking (optional)**
+  - Configure the Web OAuth client and exact callback in Google Auth Platform.
+  - Set `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `GOOGLE_OAUTH_REDIRECT_URI`, `GOOGLE_AUTH_WEB_ORIGIN` and `GOOGLE_TOKEN_ENCRYPTION_KEY`.
+  - Sign in normally with TerraQuest, then explicitly connect Google Calendar, Drive and optional Gmail.
+  - Verify status, unlink and token-revocation behavior.
+- [ ] **Google Calendar (optional)**
+  - Enable Calendar API and grant `calendar.events`.
+  - Create a selected trip event and verify it appears in the primary Google Calendar.
+  - Confirm the app displays the event as a one-time idempotent write, not as two-way synchronization.
+- [ ] **Google Drive backup (optional)**
+  - Enable Drive API and grant `drive.appdata`.
+  - Create a user-confirmed backup and verify the app data file exists in Google Drive app data.
+  - Restore the backup and verify only the intended account records are restored.
+- [ ] **Gmail booking import (optional, sensitive scope)**
+  - Enable Gmail API and grant `gmail.readonly` only if mailbox review is wanted.
+  - Complete consent, preview a selected booking message and confirm the trip association/import.
+  - Verify no message content is claimed as a parsed booking fact without user review.
+- [ ] **CC0 reel audio (optional, free)**
+  - Set `FREESOUND_API_KEY`.
+  - Open a reel, choose a CC0 soundtrack and confirm actual audible playback on the phone.
+  - Confirm streamed audio stops or pauses correctly and that no audio is claimed offline.
+- [ ] **TerraReels and weak-network behavior (physical check)**
+  - Verify smooth vertical swiping and duplicate-free feed progression.
+  - Switch to cellular/weak network and confirm lower-quality fallback or a clear loading/recovery state.
+  - Verify reel interactions and recommendations for an authenticated account.
+- [ ] **Offline travel tools (physical check)**
+  - Create and edit a trip, expense, journal entry and emergency contact while offline.
+  - Force-close and reopen Expo Go; verify local records remain.
+  - Reconnect and verify pending mutations synchronize once without duplicates.
+- [ ] **Licensed offline map provider (blocked until you choose a provider)**
+  - Select a tile provider that explicitly permits offline downloads and provide written attribution/terms.
+  - Configure the licensed style URL and credentials.
+  - Build a native development build if MapLibre is required; Expo Go will not support a custom native MapLibre module.
+- [ ] **Account privacy (required)**
+  - Export personal travel data and confirm the exported records belong to the signed-in account.
+  - Delete test account data and confirm server and user-specific local records are removed or explicitly queued for removal.
