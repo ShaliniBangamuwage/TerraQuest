@@ -49,10 +49,76 @@ export function WelcomeScreen({ navigation }: NativeStackScreenProps<AuthStackPa
             A living field guide for curious travellers. Explore deeply, plan boldly, and keep your journey close—even offline.
           </Text>
         </View>
-        <AppButton label="Enter TerraQuest  →" onPress={() => navigation.navigate('Login')} />
+        <AppButton label="Enter TerraQuest  →" onPress={() => navigation.navigate('Onboarding')} />
         <Pressable accessibilityRole="button" onPress={() => navigation.navigate('Register')} style={{ alignItems: 'center', padding: spacing[12] }}>
           <Text style={{ color: '#F4F5EE', fontFamily: typography.body, fontWeight: '700' }}>Begin your expedition · Create an account</Text>
         </Pressable>
+      </View>
+    </View>
+  );
+}
+
+export function OnboardingScreen({ navigation }: NativeStackScreenProps<AuthStackParamList, 'Onboarding'>) {
+  const { colors, spacing, radii, typography } = useTheme();
+  const [step, setStep] = useState(0);
+  const slides = [
+    {
+      icon: 'compass',
+      eyebrow: '01 / DISCOVER',
+      title: 'The atlas comes alive.',
+      body: 'Explore countries, coordinates, regions and live destination details in one field guide.',
+    },
+    {
+      icon: 'heart',
+      eyebrow: '02 / KEEP',
+      title: 'Build your field journal.',
+      body: 'Save favourite destinations, organise collections and keep a useful travel shortlist.',
+    },
+    {
+      icon: 'zap',
+      eyebrow: '03 / ASK',
+      title: 'Plan with TerraMind.',
+      body: 'Get destination context, trip ideas and travel conversations wherever your expedition leads.',
+    },
+  ] as const;
+  const slide = slides[step]!;
+
+  return (
+    <View style={{ flex: 1, backgroundColor: colors.background, padding: spacing[24], justifyContent: 'space-between' }}>
+      <BrandHeader />
+      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', gap: spacing[24] }}>
+        <View style={{ width: 112, height: 112, borderRadius: radii.pill, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center' }}>
+          <Feather name={slide.icon} size={52} color={colors.onAccent} />
+        </View>
+        <Text style={{ color: colors.accent, fontFamily: typography.mono, fontSize: 11, letterSpacing: 1.2 }}>{slide.eyebrow}</Text>
+        <Text style={{ color: colors.text, fontFamily: typography.heading, fontSize: 36, lineHeight: 42, fontWeight: '800', textAlign: 'center' }}>{slide.title}</Text>
+        <Text style={{ maxWidth: 520, color: colors.secondary, fontSize: 16, lineHeight: 24, textAlign: 'center' }}>{slide.body}</Text>
+        <View accessibilityRole="tablist" style={{ flexDirection: 'row', gap: 8 }}>
+          {slides.map((item, index) => (
+            <Pressable
+              key={item.eyebrow}
+              accessibilityRole="tab"
+              accessibilityLabel={`Onboarding step ${index + 1}`}
+              accessibilityState={{ selected: step === index }}
+              onPress={() => setStep(index)}
+              style={{ width: step === index ? 28 : 10, height: 10, borderRadius: radii.pill, backgroundColor: step === index ? colors.accent : colors.border }}
+            />
+          ))}
+        </View>
+      </View>
+      <View style={{ gap: spacing[12] }}>
+        <AppButton
+          label={step === slides.length - 1 ? 'Start exploring' : 'Continue'}
+          onPress={() => {
+            if (step < slides.length - 1) setStep(value => value + 1);
+            else navigation.navigate('Login');
+          }}
+        />
+        {step > 0 ? (
+          <Pressable accessibilityRole="button" onPress={() => setStep(value => value - 1)} style={{ minHeight: 44, alignItems: 'center', justifyContent: 'center' }}>
+            <Text style={{ color: colors.secondary }}>Back</Text>
+          </Pressable>
+        ) : null}
       </View>
     </View>
   );
@@ -82,12 +148,14 @@ export function LoginScreen({ navigation }: NativeStackScreenProps<AuthStackPara
       <View style={{ width: '100%', maxWidth: 480, alignSelf: 'center', gap: spacing[20] }}>
         <BrandHeader />
         <ScreenIntro eyebrow="Your expedition continues" title="Welcome back." description="Sign in to pick up where you left off." />
-        <Field label="Email address" value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" error={errors.username} />
+        <Field label="Email address" value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" textContentType="username" error={errors.username} onSubmitEditing={submit} />
         <Field
           label="Password"
           value={password}
           onChangeText={setPassword}
           secureTextEntry={!visible}
+          textContentType="password"
+          onSubmitEditing={submit}
           error={errors.password}
           suffix={
             <Pressable accessibilityRole="button" accessibilityLabel={visible ? 'Hide password' : 'Show password'} onPress={() => setVisible(value => !value)}>
@@ -154,9 +222,10 @@ export function RegisterScreen({ navigation }: NativeStackScreenProps<AuthStackP
           onChangeText={setPassword}
           secureTextEntry={!visible}
           error={errors.password}
-          suffix={<Pressable onPress={() => setVisible(value => !value)}><Feather name={visible ? 'eye-off' : 'eye'} size={20} color={colors.secondary} /></Pressable>}
+          textContentType="newPassword"
+          suffix={<Pressable accessibilityRole="button" accessibilityLabel={visible ? 'Hide passwords' : 'Show passwords'} onPress={() => setVisible(value => !value)}><Feather name={visible ? 'eye-off' : 'eye'} size={20} color={colors.secondary} /></Pressable>}
         />
-        <Field label="Confirm password" value={confirm} onChangeText={setConfirm} secureTextEntry={!visible} error={errors.confirm} />
+        <Field label="Confirm password" value={confirm} onChangeText={setConfirm} secureTextEntry={!visible} textContentType="newPassword" onSubmitEditing={() => void submit()} error={errors.confirm} />
         {error ? <Text accessibilityRole="alert" style={{ color: colors.error }}>{error}</Text> : null}
         <AppButton label={loading ? 'Creating account…' : 'Create account'} onPress={() => void submit()} disabled={loading} />
         <Pressable accessibilityRole="button" onPress={() => navigation.navigate('Login')} style={{ alignItems: 'center', padding: spacing[12] }}>

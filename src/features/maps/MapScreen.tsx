@@ -94,14 +94,19 @@ export function MapScreen({ navigation }: Props) {
           ))}
         </View>
         {interestError ? <Text accessibilityRole="alert" style={{ color: colors.offline }}>{interestError}</Text> : null}
-        <View style={{ position: 'absolute', left: 12, bottom: 12, borderRadius: radii[12], backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 12, paddingVertical: 8 }}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={selectedCountry ? `Open ${selectedCountry.name.common} details` : 'Explore plotted destinations'}
+          onPress={() => selectedCountry && navigation.navigate('CountryDetails', { countryCode: selectedCountry.cca3 })}
+          style={{ position: 'absolute', left: 12, bottom: 12, borderRadius: radii[12], backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 12, paddingVertical: 8 }}
+        >
           <Text style={{ color: colors.text, fontFamily: typography.heading }}>
             {selectedCountry?.name.common ?? `${plottedCountries.length} plotted destinations`}
           </Text>
           <Text style={{ color: colors.secondary, fontSize: 10 }}>
             {selectedCountry?.latlng ? `${selectedCountry.latlng[0]}°, ${selectedCountry.latlng[1]}°` : `${items.length} cached countries · offline atlas`}
           </Text>
-        </View>
+        </Pressable>
       </View>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         {['All', ...regions].map(region => (

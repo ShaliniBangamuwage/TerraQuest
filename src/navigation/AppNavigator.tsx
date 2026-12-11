@@ -12,7 +12,7 @@ import { useAppDispatch, useAppSelector } from '../app/hooks';
 import { restoreSession } from '../features/auth/authSlice';
 import { loadFavourites } from '../features/favourites/favouritesSlice';
 import { setThemePreference } from '../app/preferencesSlice';
-import { LoginScreen, RegisterScreen, WelcomeScreen } from '../features/auth/AuthScreens';
+import { LoginScreen, OnboardingScreen, RegisterScreen, WelcomeScreen } from '../features/auth/AuthScreens';
 import { ExploreScreen, HomeScreen } from '../features/discovery/DiscoveryScreens';
 import { FavouritesScreen } from '../features/favourites/FavouritesScreen';
 import { ProfileScreen } from '../features/profile/ProfileScreen';
@@ -48,6 +48,7 @@ function AuthNavigator() {
   return (
     <AuthStack.Navigator screenOptions={{ headerShown: false }}>
       <AuthStack.Screen name="Welcome" component={WelcomeScreen} />
+      <AuthStack.Screen name="Onboarding" component={OnboardingScreen} />
       <AuthStack.Screen name="Login" component={LoginScreen} />
       <AuthStack.Screen name="Register" component={RegisterScreen} />
     </AuthStack.Navigator>

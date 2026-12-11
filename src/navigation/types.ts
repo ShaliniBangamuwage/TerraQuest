@@ -9,6 +9,7 @@ export type AppTabParamList = {
 
 export type AuthStackParamList = {
   Welcome: undefined;
+  Onboarding: undefined;
   Login: undefined;
   Register: undefined;
 };

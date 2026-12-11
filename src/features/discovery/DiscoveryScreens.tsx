@@ -20,7 +20,7 @@ import { useAppDispatch, useAppSelector } from '../../app/hooks';
 import { loadCachedCountries, refreshCountries } from '../countries/countriesSlice';
 import { loadFavourites, toggleFavourite } from '../favourites/favouritesSlice';
 import type { RestCountry } from '../../services/api/restCountries';
-import { BrandHeader, DestinationImage, ScreenIntro } from '../../shared/components/ExpeditionUI';
+import { BrandHeader, DestinationImage, ScreenIntro, SkeletonBlock } from '../../shared/components/ExpeditionUI';
 import { useTheme } from '../../theme/ThemeProvider';
 import { getLayout } from '../../theme/tokens';
 import { useTerraMindAssistant } from '../terraMind/TerraMindAssistantContext';
@@ -222,7 +222,13 @@ export function HomeScreen({ navigation }: TabProps<'Explore'>) {
                   </View>
                 </View>
               </Pressable>
-            ) : <View style={{ height: layout.isDesktop ? 424 : 300, borderRadius: radii[28], backgroundColor: colors.elevated }} />}
+            ) : (
+              <View accessibilityRole="progressbar" style={{ height: layout.isDesktop ? 424 : 300, borderRadius: radii[28], backgroundColor: colors.elevated, padding: spacing[20], justifyContent: 'flex-end', gap: spacing[12] }}>
+                <SkeletonBlock width="25%" height={10} />
+                <SkeletonBlock width="75%" height={32} />
+                <SkeletonBlock width="50%" height={14} />
+              </View>
+            )}
           </View>
           {layout.isDesktop ? (
             <View style={{ flex: 0.8, justifyContent: 'space-between', gap: spacing[12] }}>

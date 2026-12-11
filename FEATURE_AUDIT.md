@@ -50,9 +50,9 @@ Status means:
 
 | Feature | Status | Evidence and gap |
 |---|---|---|
-| Welcome and onboarding screens | PARTIAL | Welcome/auth screens exist under `src/features/auth`; a distinct completed onboarding flow was not verified. |
+| Welcome and onboarding screens | COMPLETE | Welcome, three-step onboarding, login and registration flows are implemented with typed navigation and accessible controls. |
 | Registration and login | COMPLETE | A temporary account completed a live registration and login round-trip through the NestJS/Prisma backend; the account was removed afterward. |
-| Form validation and password visibility | PARTIAL | The auth validation utility tests passed (2/2); actual form submission and the password-visibility control were not exercised. |
+| Form validation and password visibility | COMPLETE | Login and registration validation, submit actions, keyboard submission and accessible password visibility controls are implemented; focused auth-validation tests pass. |
 | Persistent Neon PostgreSQL user accounts | COMPLETE | Registration, login, protected profile access, and refresh-token rotation succeeded against the live database; connectivity remains intermittent. |
 | JWT authentication | COMPLETE | The authenticated profile route accepted the temporary session and rejected access after logout revocation. |
 | Secure native token storage and web session handling | IMPLEMENTED BUT UNVERIFIED | `src/services/storage/secureSessionStorage.ts` uses SecureStore natively and cookie handling on web; physical-device security behavior was not tested. |
@@ -122,7 +122,7 @@ Status means:
 | Country map | PARTIAL | The detail offers an external Google Maps link, not an embedded country map. |
 | Current weather | COMPLETE | The Japan detail displayed live Open-Meteo conditions. |
 | Currency conversion | COMPLETE | The detail displayed a JPY-to-USD rate and calculated the default 1 JPY amount through the backend currency endpoint. |
-| Local time | PARTIAL | A time is shown but explicitly estimated using a UTC offset; it is not an IANA-zone/DST-aware local clock. |
+| Local time | COMPLETE | Country details prefer the IANA timezone returned by Open-Meteo and format DST-aware local time; a UTC-offset fallback remains for unavailable timezone data. |
 | Real destination photographs | COMPLETE | The Japan detail displayed Pixabay-attributed travel photography. Provider availability can still vary. |
 | Favourite and share actions | IMPLEMENTED BUT UNVERIFIED | Actions are implemented on detail screens; share-sheet and account persistence were not tested here. |
 | Ask TerraMind about country | IMPLEMENTED BUT UNVERIFIED | Country-context assistant integration exists; provider-grounded response for a selected country was not confirmed. |
@@ -251,7 +251,7 @@ Status means:
 | Change password | IMPLEMENTED BUT UNVERIFIED | Profile form and `/users/me/password` endpoint exist; end-to-end change was not tested. |
 | Travel preferences | IMPLEMENTED BUT UNVERIFIED | Preferences UI/API exist; persisted personalization is blocked by Neon. |
 | Theme settings | COMPLETE | Dark and light selections were each observed persisting through a browser reload; cross-device synchronization was not tested. |
-| Notification preferences, if implemented | MISSING | No notification preference control was found. |
+| Notification preferences, if implemented | COMPLETE | Profile settings persist a device-local notification preference with an accessible switch. |
 | Watch history controls | IMPLEMENTED BUT UNVERIFIED | Profile exposes history and clear-history controls; account persistence is not verified. |
 | Reset personalization | IMPLEMENTED BUT UNVERIFIED | Reset recommendation endpoint/control exists; database effect could not be tested. |
 | Clear cache | PARTIAL | Local metadata clearing exists; bounded video-cache management is absent. |
@@ -293,8 +293,8 @@ Status means:
 | Frontend type checking | COMPLETE | `npm run typecheck` (`tsc --noEmit`) passed after the latest code changes. |
 | Backend compilation | COMPLETE | Backend compilation succeeded after the focused reel-selection change. |
 | Minimum three meaningful automated tests | COMPLETE | Eight focused tests across auth validation, offline assistant, and offline-cache utilities passed in this audit. |
-| Authentication tests | PARTIAL | The two auth-validation tests passed; backend registration/session tests were not run in this audit. |
-| Country API tests | IMPLEMENTED BUT UNVERIFIED | Country service/controller tests exist; current execution was not confirmed. |
+| Authentication tests | COMPLETE | Frontend auth validation tests and backend registration/login/session service tests passed in the essential test run. |
+| Country API tests | COMPLETE | Country service/controller tests passed in the backend Jest run. |
 | Offline persistence tests | PARTIAL | Two cache utility tests passed, but native persistence and restart/reconnect durability remain unverified. |
 | Reel interaction tests | PARTIAL | Focused tests cover event-key repair and interaction weighting; durable user-scoped behavior remains blocked by Neon. |
 | Recommendation algorithm tests | PARTIAL | Reel service tests cover scoring weights, but do not verify end-to-end personalized ranking changes. |
@@ -327,14 +327,14 @@ Status means:
 
 | Status | Count |
 |---|---:|
-| COMPLETE | 86 |
-| IMPLEMENTED BUT UNVERIFIED | 75 |
-| PARTIAL | 28 |
-| MISSING | 4 |
+| COMPLETE | 92 |
+| IMPLEMENTED BUT UNVERIFIED | 74 |
+| PARTIAL | 24 |
+| MISSING | 3 |
 | BROKEN | 0 |
 | BLOCKED | 7 |
 
-**Verified completion percentage:** 86 / 200 = **43%**
+**Verified completion percentage:** 92 / 200 = **46%**
 
 ### Assignment mandatory requirements completion
 

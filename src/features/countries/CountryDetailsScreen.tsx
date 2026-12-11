@@ -29,7 +29,7 @@ export function CountryDetailsScreen({
   const [country, setCountry] = useState<RestCountry | null>(cached.find(item => item.cca3 === code) ?? null);
   const [error, setError] = useState<string | null>(null);
   const [detailRetry, setDetailRetry] = useState(0);
-  const [weather, setWeather] = useState<{ countryCode: string; temperature: number; feelsLike: number; humidity: number } | null>(null);
+  const [weather, setWeather] = useState<{ countryCode: string; temperature: number; feelsLike: number; humidity: number; timezone: string | null } | null>(null);
   const [weatherError, setWeatherError] = useState<{ countryCode: string; message: string } | null>(null);
   const [weatherReload, setWeatherReload] = useState(0);
   const [amount, setAmount] = useState('1');
@@ -83,7 +83,7 @@ export function CountryDetailsScreen({
     fetch(`https://api.open-meteo.com/v1/forecast?latitude=${coordinates[0]}&longitude=${coordinates[1]}&current=temperature_2m,relative_humidity_2m,apparent_temperature&timezone=auto`)
       .then(async response => {
         if (!response.ok) throw new Error(`Weather service returned ${response.status}`);
-        return response.json() as Promise<{ current?: { temperature_2m: number; apparent_temperature: number; relative_humidity_2m: number } }>;
+        return response.json() as Promise<{ timezone?: string; current?: { temperature_2m: number; apparent_temperature: number; relative_humidity_2m: number } }>;
       })
       .then(data => {
         if (!data.current) throw new Error('Current weather data is unavailable');
@@ -92,6 +92,7 @@ export function CountryDetailsScreen({
           temperature: data.current.temperature_2m,
           feelsLike: data.current.apparent_temperature,
           humidity: data.current.relative_humidity_2m,
+          timezone: data.timezone ?? null,
         });
       })
       .catch(cause => {
@@ -164,12 +165,16 @@ export function CountryDetailsScreen({
   const offsetMinutes = offsetMatch
     ? (offsetMatch[1] === '-' ? -1 : 1) * (Number(offsetMatch[2]) * 60 + Number(offsetMatch[3] ?? 0))
     : 0;
-  const countryTime = new Date(localTime.getTime() + offsetMinutes * 60_000).toLocaleTimeString([], {
-    timeZone: 'UTC',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
   const weatherForCountry = weather?.countryCode === code ? weather : null;
+  const ianaTimezone = weatherForCountry?.timezone ?? null;
+  let countryTime: string;
+  try {
+    countryTime = ianaTimezone
+      ? localTime.toLocaleTimeString([], { timeZone: ianaTimezone, hour: '2-digit', minute: '2-digit' })
+      : new Date(localTime.getTime() + offsetMinutes * 60_000).toLocaleTimeString([], { timeZone: 'UTC', hour: '2-digit', minute: '2-digit' });
+  } catch {
+    countryTime = new Date(localTime.getTime() + offsetMinutes * 60_000).toLocaleTimeString([], { timeZone: 'UTC', hour: '2-digit', minute: '2-digit' });
+  }
   const weatherErrorForCountry = weatherError?.countryCode === code ? weatherError.message : null;
   const weatherPending = !!country.latlng && !weatherForCountry && !weatherErrorForCountry;
   const currentExchangeRate = currencyCode === 'USD'
@@ -262,9 +267,11 @@ export function CountryDetailsScreen({
           </Pressable>
         </View>
         <View style={{ borderRadius: radii[16], backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, padding: spacing[16], gap: 6 }}>
-          <Text style={{ color: colors.accent, fontFamily: typography.mono, fontSize: 10 }}>LOCAL FIELD TIME · {firstTimezone}</Text>
+          <Text style={{ color: colors.accent, fontFamily: typography.mono, fontSize: 10 }}>LOCAL FIELD TIME · {ianaTimezone ?? firstTimezone}</Text>
           <Text style={{ color: colors.text, fontFamily: typography.heading, fontSize: 28 }}>{countryTime}</Text>
-          <Text style={{ color: colors.secondary, fontSize: 12 }}>Estimated from the country's UTC offset.</Text>
+          <Text style={{ color: colors.secondary, fontSize: 12 }}>
+            {ianaTimezone ? "DST-aware time from the destination's IANA timezone." : 'Estimated until live timezone data is available.'}
+          </Text>
         </View>
         <View style={{ borderRadius: radii[16], backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, padding: spacing[16], gap: spacing[8] }}>
           <Text style={{ color: colors.text, fontFamily: typography.heading, fontSize: 18 }}>Weather now</Text>

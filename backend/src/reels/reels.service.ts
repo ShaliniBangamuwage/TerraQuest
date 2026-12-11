@@ -120,6 +120,30 @@ const discoveryTopics = [
 ];
 
 const safeFallbackTopics = ['coastal travel', 'mountain travel', 'historic cities', 'national parks'];
+const destinationAliases: Record<string, { code: string; name: string }> = {
+  australia: { code: 'AUS', name: 'Australia' },
+  brazil: { code: 'BRA', name: 'Brazil' },
+  canada: { code: 'CAN', name: 'Canada' },
+  china: { code: 'CHN', name: 'China' },
+  egypt: { code: 'EGY', name: 'Egypt' },
+  france: { code: 'FRA', name: 'France' },
+  germany: { code: 'DEU', name: 'Germany' },
+  greece: { code: 'GRC', name: 'Greece' },
+  india: { code: 'IND', name: 'India' },
+  indonesia: { code: 'IDN', name: 'Indonesia' },
+  italy: { code: 'ITA', name: 'Italy' },
+  japan: { code: 'JPN', name: 'Japan' },
+  mexico: { code: 'MEX', name: 'Mexico' },
+  morocco: { code: 'MAR', name: 'Morocco' },
+  nepal: { code: 'NPL', name: 'Nepal' },
+  'new zealand': { code: 'NZL', name: 'New Zealand' },
+  peru: { code: 'PER', name: 'Peru' },
+  portugal: { code: 'PRT', name: 'Portugal' },
+  spain: { code: 'ESP', name: 'Spain' },
+  thailand: { code: 'THA', name: 'Thailand' },
+  turkey: { code: 'TUR', name: 'Turkey' },
+  'united states': { code: 'USA', name: 'United States' },
+};
 
 @Injectable()
 export class ReelsService {
@@ -749,7 +773,14 @@ export class ReelsService {
   private async persistProviderReel(provider: PixabayReel, seed: FeedSeed): Promise<Reel> {
     const providerId = String(provider.id);
     const tagText = provider.tags.join(' ').toLowerCase();
-    const matchedCountry = seed.countryName && tagText.includes(seed.countryName.toLowerCase());
+    const aliasMatch = Object.entries(destinationAliases).find(([, destination]) =>
+      tagText.includes(destination.name.toLowerCase()) ||
+      tagText.includes(destination.name.toLowerCase().replace(' ', '')),
+    )?.[1];
+    const seedMatch = seed.countryName && tagText.includes(seed.countryName.toLowerCase())
+      ? { code: seed.countryCode, name: seed.countryName }
+      : null;
+    const matchedDestination = seedMatch ?? aliasMatch ?? null;
     const matchedRegion = seed.region && tagText.includes(seed.region.toLowerCase());
     const category = provider.tags.find(tag => tag.toLowerCase() === seed.category.toLowerCase()) ??
       provider.tags[0] ??
@@ -760,7 +791,7 @@ export class ReelsService {
       sourceUrl: provider.sourceUrl,
       creator: provider.creator.slice(0, 200),
       tags: provider.tags.slice(0, 40),
-      ...(matchedCountry ? { countryCode: seed.countryCode, countryName: seed.countryName?.slice(0, 100) } : {}),
+      ...(matchedDestination?.code ? { countryCode: matchedDestination.code, countryName: matchedDestination.name.slice(0, 100) } : {}),
       ...(matchedRegion ? { region: seed.region?.slice(0, 40) } : {}),
       category: category.slice(0, 80),
       durationSeconds: provider.duration,

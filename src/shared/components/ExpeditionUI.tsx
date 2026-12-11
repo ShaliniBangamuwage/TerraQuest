@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Feather } from '@expo/vector-icons';
-import { Image, Pressable, Text, View, type ImageStyle, type StyleProp } from 'react-native';
+import { Image, Pressable, Text, View, type ImageStyle, type StyleProp, type ViewStyle } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useAppSelector } from '../../app/hooks';
@@ -107,6 +107,28 @@ export function ScreenIntro({
       </Text>
       {description ? <Text style={{ color: colors.secondary, lineHeight: 21 }}>{description}</Text> : null}
     </View>
+  );
+}
+
+export function SkeletonBlock({
+  height = 12,
+  width = '100%',
+  style,
+}: {
+  height?: number;
+  width?: number | '100%' | '75%' | '50%' | '25%';
+  style?: StyleProp<ViewStyle>;
+}) {
+  const { colors, radii } = useTheme();
+  return (
+    <View
+      accessibilityRole="progressbar"
+      accessibilityLabel="Loading"
+      style={[
+        { width, height, borderRadius: radii[8], backgroundColor: colors.elevated },
+        style,
+      ]}
+    />
   );
 }
 

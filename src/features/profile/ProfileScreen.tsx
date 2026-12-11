@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Image, Platform, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { Alert, Image, Platform, Pressable, ScrollView, Switch, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { AppTabParamList } from '../../navigation/types';
 import { useAppDispatch, useAppSelector } from '../../app/hooks';
@@ -64,6 +64,7 @@ export function ProfileScreen(_props: BottomTabScreenProps<AppTabParamList, 'Pro
   const [watchHistory, setWatchHistory] = useState<ReelHistoryResponse['items']>([]);
   const [reelSettingsBusy, setReelSettingsBusy] = useState(false);
   const [reelSettingsError, setReelSettingsError] = useState<string | null>(null);
+  const [notificationsEnabled, setNotificationsEnabled] = useState(false);
 
   useEffect(() => {
     void dispatch(loadCollections());
@@ -76,6 +77,9 @@ export function ProfileScreen(_props: BottomTabScreenProps<AppTabParamList, 'Pro
       }
     }).catch(() => {
       if (active) setThemeSyncError({ ownerId, message: 'The saved appearance preference could not be loaded.' });
+    });
+    void AsyncStorage.getItem(`terraquest.notifications.${ownerId}`).then(value => {
+      if (active) setNotificationsEnabled(value === 'true');
     });
     if (ownerId !== 'guest') {
       void Promise.all([fetchReelPreferences(), fetchSavedReels(), fetchReelHistory()])
@@ -148,6 +152,13 @@ export function ProfileScreen(_props: BottomTabScreenProps<AppTabParamList, 'Pro
         setThemeSyncError({ ownerId, message: 'Appearance is saved on this device; account preference sync is unavailable.' });
       });
     }
+  }
+
+  function chooseNotifications(enabled: boolean) {
+    setNotificationsEnabled(enabled);
+    void AsyncStorage.setItem(`terraquest.notifications.${ownerId}`, enabled ? 'true' : 'false').catch(() => {
+      setReelSettingsError('The notification preference could not be saved on this device.');
+    });
   }
 
   function parsePreferenceList(kind: ReelPreference['kind'], values: string): ReelPreference[] {
@@ -374,6 +385,20 @@ export function ProfileScreen(_props: BottomTabScreenProps<AppTabParamList, 'Pro
           ))}
         </View>
         {themeSyncError?.ownerId === ownerId ? <Text accessibilityRole="alert" style={{ color: colors.offline }}>{themeSyncError.message}</Text> : null}
+      </View>
+      <View style={{ minHeight: 72, borderRadius: radii[16], backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, paddingHorizontal: spacing[16], flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing[12] }}>
+        <View style={{ flex: 1, gap: 4 }}>
+          <Text style={{ color: colors.text, fontWeight: '700' }}>Notification preferences</Text>
+          <Text style={{ color: colors.secondary, fontSize: 12 }}>Save reminders and TerraQuest updates for this device.</Text>
+        </View>
+        <Switch
+          accessibilityRole="switch"
+          accessibilityLabel="Notification preferences"
+          value={notificationsEnabled}
+          onValueChange={chooseNotifications}
+          trackColor={{ false: colors.border, true: colors.accent }}
+          thumbColor={notificationsEnabled ? colors.onAccent : colors.secondary}
+        />
       </View>
       <View style={{ borderRadius: radii[16], backgroundColor: colors.surface, padding: spacing[16], gap: 8 }}>
         <Text style={{ color: colors.text, fontWeight: '700' }}>Offline storage</Text>
