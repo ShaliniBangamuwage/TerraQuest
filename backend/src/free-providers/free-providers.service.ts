@@ -135,8 +135,8 @@ export class FreeProvidersService {
     const url = new URL('https://nominatim.openstreetmap.org/reverse');
     url.search = new URLSearchParams({
       format: 'jsonv2',
-      latitude: String(latitude),
-      longitude: String(longitude),
+      lat: String(latitude),
+      lon: String(longitude),
       zoom: '10',
       addressdetails: '1',
     }).toString();

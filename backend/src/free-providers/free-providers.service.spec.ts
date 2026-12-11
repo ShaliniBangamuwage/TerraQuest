@@ -50,10 +50,14 @@ describe('FreeProvidersService', () => {
       region: 'Western Province',
       country: 'Sri Lanka',
     });
-    expect(fetch).toHaveBeenCalledWith(
-      expect.stringContaining('https://nominatim.openstreetmap.org/reverse?'),
-      expect.objectContaining({ headers: { 'User-Agent': expect.any(String) } }),
-    );
+    const requestUrl = new URL(String(fetch.mock.calls[0]?.[0]));
+    expect(requestUrl.origin + requestUrl.pathname).toBe('https://nominatim.openstreetmap.org/reverse');
+    expect(requestUrl.searchParams.get('lat')).toBe('6.9271');
+    expect(requestUrl.searchParams.get('lon')).toBe('79.8612');
+    expect(requestUrl.searchParams.get('latitude')).toBeNull();
+    expect(fetch.mock.calls[0]?.[1]).toEqual(expect.objectContaining({
+      headers: { 'User-Agent': expect.any(String) },
+    }));
     await service.reverseGeocode(6.9271, 79.8612);
     expect(fetch).toHaveBeenCalledTimes(1);
   });
