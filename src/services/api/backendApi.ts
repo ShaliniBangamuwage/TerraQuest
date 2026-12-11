@@ -138,13 +138,18 @@ async function refreshSession(): Promise<TokenResponse | null> {
 }
 
 export async function restoreBackendSession(): Promise<ApiUser | null> {
-  if (Platform.OS === 'web' && await AsyncStorage.getItem(WEB_SIGNOUT_MARKER) === 'true') return null;
+  if (Platform.OS === 'web') {
+    if (await AsyncStorage.getItem(WEB_SIGNOUT_MARKER) === 'true') return null;
+    const cachedUser = await readCachedAuthenticatedUser();
+    if (!cachedUser) return null;
+  }
   if (Platform.OS !== 'web' && !(await readSessionCredentials())) return null;
   try {
     const response = await authenticatedRequest('/auth/me', { method: 'GET' });
     if (response.status === 401) {
       await clearSessionCredentials();
       await clearCachedAuthenticatedUser();
+      if (Platform.OS === 'web') await AsyncStorage.setItem(WEB_SIGNOUT_MARKER, 'true');
       return null;
     }
     if (!response.ok) throw await responseError(response);
