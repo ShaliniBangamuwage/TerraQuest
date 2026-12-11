@@ -26,4 +26,31 @@ describe('reel event idempotency keys', () => {
     );
     expect(normalized[1]).toBe(validEvent);
   });
+
+  it('removes invalid legacy fields and clamps numeric watch values', () => {
+    const normalized = normalizeQueuedReelEventKeys([{
+      idempotencyKey: 'legacy-id',
+      event: 'WATCH_PROGRESS',
+      providerId: 'not-a-provider-id',
+      countryCode: 'INVALID',
+      countryName: 'x'.repeat(140),
+      region: 'r'.repeat(80),
+      category: 'c'.repeat(100),
+      searchQuery: 'q'.repeat(100),
+      watchDurationMs: 999999,
+      completionPercentage: 140,
+      feedSessionId: 'not-a-session-id',
+    } as unknown as ReelEvent]);
+
+    expect(normalized).toHaveLength(1);
+    expect(normalized[0]).toMatchObject({
+      event: 'WATCH_PROGRESS',
+      watchDurationMs: 120000,
+      completionPercentage: 100,
+    });
+    expect(normalized[0]?.providerId).toBeUndefined();
+    expect(normalized[0]?.countryCode).toBeUndefined();
+    expect(normalized[0]?.feedSessionId).toBeUndefined();
+    expect(normalized[0]?.countryName).toHaveLength(100);
+  });
 });

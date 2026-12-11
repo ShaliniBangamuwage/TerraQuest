@@ -99,6 +99,27 @@ export function normalizeQueuedReelEventKeys(events: ReelEvent[]): ReelEvent[] {
   const seen = new Set<string>();
   return events.flatMap(event => {
     if (!event || !VALID_EVENTS.has(event.event)) return [];
+    if ('providerId' in event && typeof event.providerId === 'number') {
+      event = { ...event, providerId: String(event.providerId) };
+    }
+    const watchDurationMs = typeof event.watchDurationMs === 'number'
+      ? Math.max(0, Math.min(120_000, Math.round(event.watchDurationMs)))
+      : undefined;
+    const completionPercentage = typeof event.completionPercentage === 'number'
+      ? Math.max(0, Math.min(100, event.completionPercentage))
+      : undefined;
+    const countryName = typeof event.countryName === 'string'
+      ? event.countryName.trim().slice(0, 100)
+      : undefined;
+    const region = typeof event.region === 'string'
+      ? event.region.trim().slice(0, 40)
+      : undefined;
+    const category = typeof event.category === 'string'
+      ? event.category.trim().slice(0, 80)
+      : undefined;
+    const searchQuery = typeof event.searchQuery === 'string'
+      ? event.searchQuery.trim().slice(0, 80)
+      : undefined;
     const providerId = typeof event.providerId === 'string' && /^\d{1,20}$/.test(event.providerId)
       ? event.providerId
       : undefined;
@@ -117,7 +138,13 @@ export function normalizeQueuedReelEventKeys(events: ReelEvent[]): ReelEvent[] {
       idempotencyKey === event.idempotencyKey &&
       (providerId || !event.providerId) &&
       (countryCode || !event.countryCode) &&
-      (feedSessionId || !event.feedSessionId)
+      (feedSessionId || !event.feedSessionId) &&
+      watchDurationMs === event.watchDurationMs &&
+      completionPercentage === event.completionPercentage &&
+      countryName === event.countryName &&
+      region === event.region &&
+      category === event.category &&
+      searchQuery === event.searchQuery
     ) {
       return [event];
     }
@@ -128,6 +155,18 @@ export function normalizeQueuedReelEventKeys(events: ReelEvent[]): ReelEvent[] {
     else delete cleaned.countryCode;
     if (feedSessionId) cleaned.feedSessionId = feedSessionId;
     else delete cleaned.feedSessionId;
+    if (watchDurationMs !== undefined) cleaned.watchDurationMs = watchDurationMs;
+    else delete cleaned.watchDurationMs;
+    if (completionPercentage !== undefined) cleaned.completionPercentage = completionPercentage;
+    else delete cleaned.completionPercentage;
+    if (countryName) cleaned.countryName = countryName;
+    else delete cleaned.countryName;
+    if (region) cleaned.region = region;
+    else delete cleaned.region;
+    if (category) cleaned.category = category;
+    else delete cleaned.category;
+    if (searchQuery) cleaned.searchQuery = searchQuery;
+    else delete cleaned.searchQuery;
     return [cleaned];
   });
 }
@@ -226,8 +265,16 @@ export async function syncQueuedReelEvents(userId: string): Promise<void> {
   if (normalizedEvents.some((event, index) => event.idempotencyKey !== events[index]?.idempotencyKey)) {
     await AsyncStorage.setItem(queueKey, JSON.stringify(normalizedEvents));
   }
-  await recordReelEvents(normalizedEvents, true);
-  await AsyncStorage.removeItem(queueKey);
+  try {
+    await recordReelEvents(normalizedEvents, true);
+    await AsyncStorage.removeItem(queueKey);
+  } catch (error) {
+    if (error instanceof ApiResponseError && error.status === 400) {
+      await AsyncStorage.removeItem(queueKey);
+      return;
+    }
+    throw error;
+  }
 }
 
 export function fetchSavedReels(): Promise<PersonalizedReel[]> {
