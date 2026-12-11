@@ -373,3 +373,25 @@ The feature tables above enumerate every non-COMPLETE row; this checklist groups
 - **Groq:** a live provider response succeeded; broader recommendation accuracy and durable chat history remain unverified.
 - **Device verification:** physical Android behavior and native SecureStore/SQLite paths were not tested.
 - **Assignment source:** the original handout is unavailable in the workspace; only the project's checklist could be used for mandatory-completion scoring.
+
+## 2026-12-11 implementation and validation follow-up
+
+This focused follow-up adds the backend OAuth account-linking lifecycle and makes the supported integrations reachable from Profile. It does not re-audit or recalculate the historical 200-row totals above.
+
+| Area | Updated result | Evidence and remaining gap |
+|---|---|---|
+| Google OAuth account linking | IMPLEMENTED BUT UNVERIFIED | Fixed callback URI, expiring one-time state, PKCE, encrypted token/verifier storage, user ownership checks, access-token refresh, unlink/revocation, and rate-limited endpoints are implemented. Requires Google credentials, `GOOGLE_TOKEN_ENCRYPTION_KEY`, and a reachable database; no live consent flow was performed. |
+| Google integrations UI | IMPLEMENTED BUT UNVERIFIED | Profile now opens a screen for connection status, connect/unlink, Calendar events, Drive backup/restore, and Gmail preview. A browser OAuth callback must return to the API; the user returns to the app and refreshes status. |
+| Calendar | PARTIAL | Uses the least-privilege read-only `calendar.events.readonly` scope and loads at most 50 events over the next 90 days. It does not create events or synchronize trip itinerary changes to Google Calendar. |
+| Drive | PARTIAL | Confirmed backups and restores use the private `drive.appdata` folder and validate owner-bound backup records. Restore adds copies and requires a file ID; duplicate restore detection is not implemented. Live Drive authorization was not tested. |
+| Gmail | PARTIAL | Explicitly consented read-only preview returns up to 10 matching message headers/snippets. It does not import, parse, or persist bookings. Live Gmail authorization was not tested. |
+| Google Sign-In | MISSING | Google is available only as an integration linked to an existing TerraQuest account; it is not an alternative login or account-provisioning flow. |
+| Offline assistant intent handling | COMPLETE (targeted tests) | Intent detection now uses the prompt line rather than matching keywords in appended offline context; translated phrase and saved Google place references are described without inventing provider details. |
+| Currency persistence and wallet | IMPLEMENTED BUT UNVERIFIED | Dated Frankfurter reference-rate snapshots are stored per account and used only when an offline conversion has a matching cached rate. |
+| Frontend validation | PASS | `npm run check`: TypeScript and Jest passed; 11 suites / 32 tests passed. ESLint reported 5 warnings and no errors. |
+| Backend validation | PASS | Backend typecheck, 10 Jest suites / 37 tests, and Nest build passed. |
+| Prisma and Expo | PASS | Prisma schema validation/client generation passed. Expo Doctor passed 19/19 checks with the CNG app-config sync check disabled. Android Expo export bundled successfully. |
+| Database migration/runtime | NOT VERIFIED | No migration status/deploy was run because it contacts the configured database. The Google migration still needs deployment to the intended database; Neon-dependent behavior was not retested. |
+| Browser and physical-device behavior | NOT VERIFIED | Local Expo Web started, but browser validation could not run because the Playwright Chromium executable was missing. No physical Android GPS, restart, or reconnect test was performed. |
+
+The earlier audit's totals and older status rows remain historical. Do not treat this follow-up as verification of Google provider responses, live database persistence, native GPS, or licensed offline maps.

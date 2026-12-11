@@ -35,6 +35,14 @@ export class TravelController {
     return this.travel.deleteTrip(getAuthenticatedUser(request).id, id);
   }
 
+  @Delete('trips/client/:clientMutationId')
+  deleteTripByClientMutationId(
+    @Req() request: UserRequest,
+    @Param('clientMutationId') clientMutationId: string,
+  ) {
+    return this.travel.deleteTripByClientMutationId(getAuthenticatedUser(request).id, clientMutationId);
+  }
+
   @Get('expenses')
   expenses(@Req() request: UserRequest, @Query('tripId') tripId?: string) {
     return this.travel.listExpenses(getAuthenticatedUser(request).id, tripId);
@@ -48,6 +56,14 @@ export class TravelController {
   @Delete('expenses/:id')
   deleteExpense(@Req() request: UserRequest, @Param('id') id: string) {
     return this.travel.deleteExpense(getAuthenticatedUser(request).id, id);
+  }
+
+  @Delete('expenses/client/:clientMutationId')
+  deleteExpenseByClientMutationId(
+    @Req() request: UserRequest,
+    @Param('clientMutationId') clientMutationId: string,
+  ) {
+    return this.travel.deleteExpenseByClientMutationId(getAuthenticatedUser(request).id, clientMutationId);
   }
 
   @Patch('expenses/:id')
@@ -68,5 +84,13 @@ export class TravelController {
   @Delete('places/:id')
   deletePlace(@Req() request: UserRequest, @Param('id') id: string) {
     return this.travel.deleteSavedPlace(getAuthenticatedUser(request).id, id);
+  }
+
+  @Delete('places/client/:clientMutationId')
+  deletePlaceByClientMutationId(
+    @Req() request: UserRequest,
+    @Param('clientMutationId') clientMutationId: string,
+  ) {
+    return this.travel.deleteSavedPlaceByClientMutationId(getAuthenticatedUser(request).id, clientMutationId);
   }
 }

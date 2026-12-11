@@ -27,4 +27,5 @@ export type RootStackParamList = {
   Translator: undefined;
   TravelGuardian: undefined;
   DigitalPassport: undefined;
+  GoogleIntegrations: undefined;
 };

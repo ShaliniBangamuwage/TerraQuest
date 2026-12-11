@@ -1,7 +1,18 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import type { CreateExpenseDto, CreateSavedPlaceDto, CreateTripDto } from './travel.dto';
+import type { CreateExpenseDto, CreateSavedPlaceDto, CreateTripDto, TripActivityDto } from './travel.dto';
+
+function activityData(activity: TripActivityDto, position: number) {
+  return {
+    clientId: activity.clientId,
+    day: activity.day,
+    title: activity.title.trim(),
+    completed: activity.completed ?? false,
+    position: activity.position ?? position,
+    notes: activity.notes?.trim() ?? '',
+  };
+}
 
 @Injectable()
 export class TravelService {
@@ -17,9 +28,9 @@ export class TravelService {
 
   async createTrip(userId: string, dto: CreateTripDto) {
     if (dto.endDate < dto.startDate) throw new ConflictException('End date must be on or after start date');
-    return this.prisma.trip.create({
-      data: {
+    const data = {
         userId,
+        ...(dto.clientMutationId ? { clientMutationId: dto.clientMutationId } : {}),
         name: dto.name.trim(),
         countryCodes: dto.countryCodes.map(code => code.toUpperCase()).filter(code => /^[A-Z]{3}$/.test(code)),
         startDate: new Date(dto.startDate),
@@ -30,8 +41,36 @@ export class TravelService {
         accommodation: (dto.accommodation ?? {}) as Prisma.InputJsonObject,
         transport: (dto.transport ?? {}) as Prisma.InputJsonObject,
         notes: dto.notes?.trim() ?? '',
-      },
-      include: { activities: true },
+        ...(dto.activities ? { activities: { create: dto.activities.map(activityData) } } : {}),
+      };
+    if (dto.clientMutationId) {
+      return this.prisma.trip.upsert({
+        where: { userId_clientMutationId: { userId, clientMutationId: dto.clientMutationId } },
+        create: data,
+        update: {
+          name: data.name,
+          countryCodes: data.countryCodes,
+          startDate: data.startDate,
+          endDate: data.endDate,
+          travellers: data.travellers,
+          budget: data.budget,
+          currency: data.currency,
+          accommodation: data.accommodation,
+          transport: data.transport,
+          notes: data.notes,
+          ...(dto.activities ? {
+            activities: {
+              deleteMany: {},
+              create: dto.activities.map(activityData),
+            },
+          } : {}),
+        },
+        include: { activities: { orderBy: [{ day: 'asc' }, { position: 'asc' }] } },
+      });
+    }
+    return this.prisma.trip.create({
+      data,
+      include: { activities: { orderBy: [{ day: 'asc' }, { position: 'asc' }] } },
     });
   }
 
@@ -52,14 +91,26 @@ export class TravelService {
         accommodation: (dto.accommodation ?? {}) as Prisma.InputJsonObject,
         transport: (dto.transport ?? {}) as Prisma.InputJsonObject,
         notes: dto.notes?.trim() ?? '',
+        ...(dto.activities ? {
+          activities: {
+            deleteMany: {},
+            create: dto.activities.map(activityData),
+          },
+        } : {}),
       },
-      include: { activities: true },
+      include: { activities: { orderBy: [{ day: 'asc' }, { position: 'asc' }] } },
     });
   }
 
   async deleteTrip(userId: string, id: string) {
     const result = await this.prisma.trip.deleteMany({ where: { id, userId } });
     if (result.count === 0) throw new NotFoundException('Trip is unavailable');
+    return { success: true };
+  }
+
+  async deleteTripByClientMutationId(userId: string, clientMutationId: string) {
+    this.validateClientMutationId(clientMutationId);
+    await this.prisma.trip.deleteMany({ where: { userId, clientMutationId } });
     return { success: true };
   }
 
@@ -75,23 +126,44 @@ export class TravelService {
       const trip = await this.prisma.trip.findFirst({ where: { id: dto.tripId, userId }, select: { id: true } });
       if (!trip) throw new NotFoundException('Trip is unavailable');
     }
-    return this.prisma.expense.create({
-      data: {
+    const data = {
         userId,
-        tripId: dto.tripId,
+        ...(dto.clientMutationId ? { clientMutationId: dto.clientMutationId } : {}),
+        tripId: dto.tripId ?? undefined,
         category: dto.category,
         amount: new Prisma.Decimal(dto.amount),
         currency: dto.currency,
         description: dto.description.trim(),
         spentAt: new Date(dto.spentAt),
         receiptUrl: dto.receiptUrl,
-      },
-    });
+      };
+    if (dto.clientMutationId) {
+      return this.prisma.expense.upsert({
+        where: { userId_clientMutationId: { userId, clientMutationId: dto.clientMutationId } },
+        create: data,
+        update: {
+          tripId: data.tripId,
+          category: data.category,
+          amount: data.amount,
+          currency: data.currency,
+          description: data.description,
+          spentAt: data.spentAt,
+          receiptUrl: data.receiptUrl,
+        },
+      });
+    }
+    return this.prisma.expense.create({ data });
   }
 
   async deleteExpense(userId: string, id: string) {
     const result = await this.prisma.expense.deleteMany({ where: { id, userId } });
     if (result.count === 0) throw new NotFoundException('Expense is unavailable');
+    return { success: true };
+  }
+
+  async deleteExpenseByClientMutationId(userId: string, clientMutationId: string) {
+    this.validateClientMutationId(clientMutationId);
+    await this.prisma.expense.deleteMany({ where: { userId, clientMutationId } });
     return { success: true };
   }
 
@@ -105,7 +177,7 @@ export class TravelService {
     return this.prisma.expense.update({
       where: { id },
       data: {
-        ...(dto.tripId ? { tripId: dto.tripId } : {}),
+        tripId: dto.tripId ?? null,
         category: dto.category,
         amount: new Prisma.Decimal(dto.amount),
         currency: dto.currency,
@@ -124,6 +196,29 @@ export class TravelService {
   }
 
   async createSavedPlace(userId: string, dto: CreateSavedPlaceDto) {
+    const data = {
+      userId,
+      name: dto.name,
+      category: dto.category,
+      ...(dto.address ? { address: dto.address } : {}),
+      latitude: dto.latitude,
+      longitude: dto.longitude,
+      ...(typeof dto.rating === 'number' ? { rating: dto.rating } : {}),
+    };
+    if (dto.clientMutationId) {
+      return this.prisma.savedPlace.upsert({
+        where: { userId_clientMutationId: { userId, clientMutationId: dto.clientMutationId } },
+        create: { ...data, clientMutationId: dto.clientMutationId },
+        update: {
+          name: data.name,
+          category: data.category,
+          address: data.address,
+          latitude: data.latitude,
+          longitude: data.longitude,
+          rating: data.rating,
+        },
+      });
+    }
     return this.prisma.savedPlace.upsert({
       where: {
         userId_name_latitude_longitude: {
@@ -133,7 +228,7 @@ export class TravelService {
           longitude: dto.longitude,
         },
       },
-      create: { userId, ...dto, ...(dto.address ? { address: dto.address } : {}) },
+      create: data,
       update: {
         category: dto.category,
         ...(dto.address ? { address: dto.address } : {}),
@@ -146,5 +241,17 @@ export class TravelService {
     const result = await this.prisma.savedPlace.deleteMany({ where: { id, userId } });
     if (result.count === 0) throw new NotFoundException('Saved place is unavailable');
     return { success: true };
+  }
+
+  async deleteSavedPlaceByClientMutationId(userId: string, clientMutationId: string) {
+    this.validateClientMutationId(clientMutationId);
+    await this.prisma.savedPlace.deleteMany({ where: { userId, clientMutationId } });
+    return { success: true };
+  }
+
+  private validateClientMutationId(value: string) {
+    if (!/^[a-zA-Z0-9._:-]{1,64}$/.test(value)) {
+      throw new BadRequestException('Client mutation id is invalid.');
+    }
   }
 }

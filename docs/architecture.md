@@ -1,7 +1,7 @@
 # TerraQuest Architecture
 
 ## Platform and boundaries
-TerraQuest is an Expo SDK 58 / React Native 0.88.1 TypeScript application organized by feature and service boundary. Expo Go is the default development target. The existing native Android and iOS folders and the local Android NDK configuration are retained for future development builds; Expo Go does not use them to compile the app.
+TerraQuest is an Expo SDK 58 / React Native 0.88.2 TypeScript application organized by feature and service boundary. Expo Go is the default development target. The Android project and local Android NDK configuration are retained for future development builds; no iOS project is checked in. Expo Go does not use the Android project to compile the app.
 
 - `src/app`: Redux store, typed hooks, providers, and app initialization
 - `src/navigation`: typed root stack and tab navigators
@@ -16,7 +16,7 @@ TerraQuest is an Expo SDK 58 / React Native 0.88.1 TypeScript application organi
 - Redux never persists authentication credentials.
 - Native platforms use Expo SQLite for country records and offline favourite snapshots; web uses IndexedDB with matching `countries` and `favourites` object stores.
 - Expo SecureStore stores authentication credentials outside Redux and the database.
-- AsyncStorage stores non-sensitive account-scoped theme preferences and local AI conversation history.
+- AsyncStorage stores account-scoped theme preferences, local AI history, last-known foreground location, user-entered emergency contacts, diary entries, translation history, and cached currency snapshots. These are device-local user records; credentials are not stored there.
 - Expo Network is the connectivity adapter.
 
 The native SQLite database is initialized through `SQLiteProvider` and versioned with `PRAGMA user_version`. Web initializes IndexedDB stores before rendering the app. Each platform has an isolated provider entry so the web bundle does not import Expo SQLite. Initialization failures are surfaced in the UI with a retry action. Schema changes must be introduced as migrations. SecureStore failures and invalid stored credential data are surfaced to the caller rather than silently ignored.
@@ -36,9 +36,11 @@ The NestJS API authenticates chat requests and keeps Groq credentials server-sid
 Expo SQLite, Expo SecureStore, Expo Network, and the navigation stack used here are supported for Expo Go. SecureStore's biometric `requireAuthentication` behavior is limited in Expo Go. A feature that adds a native module not bundled in Expo Go, or needs a custom config plugin, requires an Expo development build; keep the retained native project files available for that path.
 
 ## TerraQuest 4.0 travel services
-- Live Radar requests foreground location permission only, uses Expo Location, reverse geocodes through the device provider, and queries Google Places/Routes through authenticated server adapters.
+- Live Radar requests foreground location permission only, uses Expo Location, reverse geocodes through the device provider, and queries Google Places/Routes through authenticated server adapters. Provider results are shown in-memory with Google Maps attribution; only exempt Google Place IDs are persisted, never names, addresses, ratings, route estimates, or Google coordinates.
 - Trips, expenses, saved places and destination packs use account-scoped local persistence with a mutation queue. Reconnect attempts synchronize queued trip/expense mutations with exponential backoff and duplicate prevention by mutation ID.
-- Google Places, Routes and Translation credentials remain backend-only. Missing provider configuration produces unavailable-service errors instead of fabricated results.
-- The travel wallet performs local expense calculations and CSV export. Translation history uses device storage and Google Cloud Translation when configured; offline essential phrases remain available.
+- Currency reference snapshots are fetched from Frankfurter's no-key reference API, cached locally by account/base currency, and labelled with the provider's effective date; offline totals are not converted without a matching cached rate.
+- Google Places, Routes and Translation credentials remain backend-only. Missing provider configuration produces unavailable-service errors instead of fabricated results. On startup, legacy cached Google place details are removed; Place IDs remain available for online refresh.
+- The travel wallet performs local expense calculations and CSV export. Currency conversion is an optional central-bank reference-rate lookup with an offline cache, not a real-time quote. Translation history uses device storage and Google Cloud Translation when configured; downloaded packs contain English source phrases and never invent missing translations.
 - Travel Guardian stores user-entered emergency contacts locally and uses official external advisory links. It never claims to auto-call emergency services.
-- Camera OCR and native Google Sign-In/Drive/Calendar integrations are development-build or OAuth setup boundaries until their providers and credentials are configured.
+- Profile links to a Google integrations screen for independent consent, connection status, unlink, read-only Calendar events, user-confirmed Drive backup/restore, and an optional Gmail message preview. The backend uses one fixed Web OAuth callback, one-time server-side state, PKCE, AES-256-GCM token storage, refresh, and revocation. These account-linking features require external OAuth configuration and a reachable database; Google Sign-In is not implemented.
+- Calendar OAuth is read-only and the Gmail preview is not a booking import. Camera OCR and licensed offline map tiles are not implemented; MapLibre/native mapping needs an explicitly licensed provider and a development build.

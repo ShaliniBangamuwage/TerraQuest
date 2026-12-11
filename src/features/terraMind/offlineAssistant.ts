@@ -26,13 +26,52 @@ function findMentionedCountries(question: string, countries: RestCountry[]): Res
 }
 
 export function createOfflineAnswer(question: string, countries: RestCountry[]): string {
-  const lower = question.toLowerCase();
+  const prompt = question.split('\n', 1)[0] ?? question;
+  const lower = prompt.toLowerCase();
+  const contextLine = (prefix: string) => question.split('\n').find(line => line.startsWith(prefix));
+  if (lower.includes('emergency contact') || lower.includes('guardian contact')) {
+    const contacts = contextLine('User emergency contacts:');
+    return contacts
+      ? `Offline user-configured emergency contacts: ${contacts.replace('User emergency contacts:', '').trim()}. These are personal contacts, not verified public emergency services.`
+      : 'No user-configured emergency contacts are available offline. No public emergency number was inferred.';
+  }
+  if (lower.includes('phrase') || lower.includes('translation') || lower.includes('translate') || lower.includes('say this')) {
+    const phrases = contextLine('Downloaded phrases:');
+    return phrases
+      ? `Offline phrases from downloaded packs: ${phrases.replace('Downloaded phrases:', '').trim()}.`
+      : 'No downloaded phrase packs are available offline. I will not invent a translation.';
+  }
+  if (lower.includes('budget') || lower.includes('spending') || lower.includes('expense')) {
+    const savedTrips = contextLine('Saved trips:');
+    const spending = contextLine('Offline spending:');
+    return [
+      savedTrips ? `Saved local trip budgets: ${savedTrips.replace('Saved trips:', '').trim()}.` : 'No saved trip budget is available offline.',
+      spending ? spending : 'No local expenses are recorded offline.',
+      'Currency totals remain separate; no live exchange rate or conversion was used.',
+    ].join('\n');
+  }
+  if (lower.includes('saved place') || lower.includes('nearby') || lower.includes('near me')) {
+    const places = contextLine('Saved places:');
+    const lastGps = contextLine('Last known GPS:');
+    const googleReferences = contextLine('Saved Google place references:');
+    return [
+      places ? `Saved offline places: ${places.replace('Saved places:', '').trim()}.` : 'No saved places are available offline.',
+      googleReferences ?? null,
+      lastGps ? `${lastGps} No live nearby search was performed.` : 'No last-known GPS position is saved; no live nearby search was performed.',
+    ].filter((line): line is string => !!line).join('\n');
+  }
+  if (lower.includes('location') || lower.includes('coordinates') || lower.includes('where am i')) {
+    const lastGps = contextLine('Last known GPS:');
+    return lastGps
+      ? `Offline last-known position: ${lastGps.replace('Last known GPS:', '').trim()}`
+      : 'No last-known GPS position is saved. Offline location cannot be inferred.';
+  }
   if (lower.includes('saved trips') || lower.includes('my trips') || lower.includes('downloaded destination packs')) {
     const tripContext = lower.includes('saved trips')
-      ? question.split('\n').find(line => line.startsWith('Saved trips:'))?.replace('Saved trips:', '').trim()
+      ? contextLine('Saved trips:')?.replace('Saved trips:', '').trim()
       : null;
     const packContext = lower.includes('downloaded destination packs')
-      ? question.split('\n').find(line => line.startsWith('Downloaded destination packs:'))?.replace('Downloaded destination packs:', '').trim()
+      ? contextLine('Downloaded destination packs:')?.replace('Downloaded destination packs:', '').trim()
       : null;
     return [
       tripContext ? `Offline trip context: ${tripContext}.` : null,

@@ -11,7 +11,14 @@ import { BrandHeader, PixabayPhotoImage } from '../../shared/components/Expediti
 import { useTheme } from '../../theme/ThemeProvider';
 import { createOfflineAnswer } from './offlineAssistant';
 import { getLayout } from '../../theme/tokens';
-import { listDestinationPacks, listTrips } from '../../services/travelStorage';
+import {
+  getLastKnownLocation,
+  listDestinationPacks,
+  listEmergencyContacts,
+  listExpenses,
+  listSavedPlaces,
+  listTrips,
+} from '../../services/travelStorage';
 
 type Props = {
   navigation: NavigationContainerRef<RootStackParamList>;
@@ -171,14 +178,44 @@ export function TerraMindScreen({
     } else {
       setServiceNotice('Sign in to use online TerraMind. This response is generated locally from cached country data.');
     }
-    const [trips, packs] = await Promise.all([
+    const [tripsResult, packsResult, placesResult, expensesResult, contactsResult, locationResult] = await Promise.allSettled([
       listTrips(userId),
       listDestinationPacks(userId),
+      listSavedPlaces(userId),
+      listExpenses(userId),
+      listEmergencyContacts(userId),
+      getLastKnownLocation(userId),
     ]);
+    const trips = tripsResult.status === 'fulfilled' ? tripsResult.value : [];
+    const packs = packsResult.status === 'fulfilled' ? packsResult.value : [];
+    const savedPlaces = placesResult.status === 'fulfilled' ? placesResult.value : [];
+    const expenses = expensesResult.status === 'fulfilled' ? expensesResult.value : [];
+    const contacts = contactsResult.status === 'fulfilled' ? contactsResult.value : [];
+    const lastLocation = locationResult.status === 'fulfilled' ? locationResult.value : null;
+    if ([tripsResult, packsResult, placesResult, expensesResult, contactsResult, locationResult]
+      .some(result => result.status === 'rejected')) {
+      setServiceNotice('Some local travel data could not be read; the offline guide will use only available records.');
+    }
+    const spendingByCurrency = Array.from(new Set(expenses.map(expense => expense.currency)))
+      .map(currency => `${currency} ${expenses.filter(expense => expense.currency === currency).reduce((total, expense) => total + expense.amount, 0).toFixed(2)}`);
+    const userSavedPlaces = savedPlaces.filter(place => place.provider !== 'google');
+    const googlePlaceReferences = savedPlaces.filter(place => place.provider === 'google' && place.placeId).length;
     const travelContext = [
       currentContext ? currentContext : null,
-      trips.length ? `Saved trips: ${trips.map(trip => `${trip.name} (${trip.countryCodes.join(', ') || 'no country'}, ${trip.startDate} to ${trip.endDate}, ${trip.activities.length} activities)`).join('; ')}` : null,
+      trips.length ? `Saved trips: ${trips.map(trip => `${trip.name} (${trip.countryCodes.join(', ') || 'no country'}, ${trip.startDate} to ${trip.endDate}, budget ${trip.currency} ${trip.budget.toFixed(2)}, ${trip.activities.length} activities)`).join('; ')}` : null,
       packs.length ? `Downloaded destination packs: ${packs.map(pack => `${pack.countryCode}, downloaded ${pack.downloadedAt}, expires ${pack.expiresAt}`).join('; ')}` : null,
+      userSavedPlaces.length ? `Saved places: ${userSavedPlaces.slice(0, 20).map(place => `${place.name} (${place.category}${place.address ? `, ${place.address}` : ''})`).join('; ')}` : null,
+      googlePlaceReferences ? `Saved Google place references: ${googlePlaceReferences}; provider details are not cached offline.` : null,
+      spendingByCurrency.length ? `Offline spending: ${spendingByCurrency.join('; ')}. These are separate currencies; no conversion was applied.` : null,
+      contacts.length ? `User emergency contacts: ${contacts.slice(0, 10).map(contact => `${contact.label}: ${contact.phone}`).join('; ')}` : null,
+      packs.some(pack => pack.phrases.length)
+        ? `Downloaded phrases: ${packs.flatMap(pack => pack.phrases.map(phrase =>
+          `${phrase.category}: ${phrase.source}${phrase.translated ? ` → ${phrase.translated}` : ' (English source only; no verified translation saved)'}`,
+        )).slice(0, 20).join('; ')}`
+        : null,
+      lastLocation
+        ? `Last known GPS: ${lastLocation.latitude.toFixed(5)}, ${lastLocation.longitude.toFixed(5)}, recorded ${new Date(lastLocation.timestamp).toISOString()}. This is not a live location fix.`
+        : null,
     ].filter((value): value is string => !!value).join('\n');
     const contextualQuestion = travelContext ? `${question}\n${travelContext}` : question;
     setMessages(current => [...current, { role: 'assistant', text: createOfflineAnswer(contextualQuestion, countries), mode: 'offline' }]);

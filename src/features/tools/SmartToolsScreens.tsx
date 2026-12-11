@@ -1,41 +1,49 @@
 import { useEffect, useState } from 'react';
 import { Linking, Pressable, ScrollView, Share, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import * as Speech from 'expo-speech';
+import * as Location from 'expo-location';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../../navigation/types';
 import { useAppSelector } from '../../app/hooks';
 import { useTheme } from '../../theme/ThemeProvider';
 import { BrandHeader, ScreenIntro } from '../../shared/components/ExpeditionUI';
 import { getLayout } from '../../theme/tokens';
+import { offlineTravelPhrases } from '../../services/offlinePhrases';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { authenticatedJson } from '../../services/api/backendApi';
-import { listTrips, type Trip } from '../../services/travelStorage';
+import {
+  deleteEmergencyContact,
+  deleteJournalEntry,
+  getLastKnownLocation,
+  listEmergencyContacts,
+  listJournalEntries,
+  listTrips,
+  saveEmergencyContact,
+  saveJournalEntry,
+  saveLastKnownLocation,
+  type EmergencyContactRecord,
+  type Trip,
+  type TravelJournalEntry,
+} from '../../services/travelStorage';
 
 type ToolProps<T extends 'Translator' | 'TravelGuardian' | 'DigitalPassport'> =
   NativeStackScreenProps<RootStackParamList, T>;
-
-const essentialPhrases = [
-  ['Emergency', 'Please help me.', ''],
-  ['Emergency', 'I need a doctor.', ''],
-  ['Transport', 'Where is the nearest station?', ''],
-  ['Transport', 'Please take me to this address.', ''],
-  ['Food', 'Does this contain allergens?', ''],
-  ['Accommodation', 'I have a reservation.', ''],
-] as const;
 
 export function TranslatorScreen({ navigation }: ToolProps<'Translator'>) {
   const { colors, spacing, radii, typography } = useTheme();
   const { width } = useWindowDimensions();
   const layout = getLayout(width);
+  const ownerId = useAppSelector(state => state.auth.user?.id ?? 'guest');
+  const translationHistoryKey = `terraquest.translation-history.v1.${ownerId}`;
   const [source, setSource] = useState('en');
   const [target, setTarget] = useState('es');
   const [text, setText] = useState('');
   const [result, setResult] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [history, setHistory] = useState<{ text: string; result: string }[]>([]);
+  const [history, setHistory] = useState<{ text: string; result: string; favourite?: boolean }[]>([]);
 
   useEffect(() => {
-    void AsyncStorage.getItem('terraquest.translation-history.v1').then(value => {
+    void AsyncStorage.getItem(translationHistoryKey).then(value => {
       if (!value) return;
       try {
         setHistory(JSON.parse(value) as { text: string; result: string }[]);
@@ -43,7 +51,7 @@ export function TranslatorScreen({ navigation }: ToolProps<'Translator'>) {
         setHistory([]);
       }
     });
-  }, []);
+  }, [translationHistoryKey]);
 
   async function translate() {
     setError(null);
@@ -58,9 +66,9 @@ export function TranslatorScreen({ navigation }: ToolProps<'Translator'>) {
         body: JSON.stringify({ text: text.trim(), source, target }),
       });
       setResult(response.translatedText);
-      const updated = [{ text: text.trim(), result: response.translatedText }, ...history].slice(0, 30);
+      const updated = [{ text: text.trim(), result: response.translatedText, favourite: false }, ...history].slice(0, 30);
       setHistory(updated);
-      await AsyncStorage.setItem('terraquest.translation-history.v1', JSON.stringify(updated));
+      await AsyncStorage.setItem(translationHistoryKey, JSON.stringify(updated));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Translation is unavailable offline.');
     }
@@ -88,13 +96,13 @@ export function TranslatorScreen({ navigation }: ToolProps<'Translator'>) {
         <Text style={{ color: colors.onAccent, fontWeight: '800' }}>Translate</Text>
       </Pressable>
       <Text style={{ color: colors.text, fontFamily: typography.heading, fontSize: 18 }}>Offline essential phrases</Text>
-      {essentialPhrases.map(([category, phrase]) => (
-        <View key={phrase} style={{ borderRadius: radii[12], backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, padding: spacing[12], flexDirection: 'row', justifyContent: 'space-between', gap: 12 }}>
+      {offlineTravelPhrases.map(({ category, source }) => (
+        <View key={source} style={{ borderRadius: radii[12], backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, padding: spacing[12], flexDirection: 'row', justifyContent: 'space-between', gap: 12 }}>
           <View style={{ flex: 1 }}>
             <Text style={{ color: colors.accent, fontSize: 10, textTransform: 'uppercase' }}>{category}</Text>
-            <Text style={{ color: colors.text }}>{phrase}</Text>
+            <Text style={{ color: colors.text }}>{source}</Text>
           </View>
-          <Pressable accessibilityRole="button" onPress={() => void Speech.speak(phrase, { language: 'en' })}>
+          <Pressable accessibilityRole="button" onPress={() => void Speech.speak(source, { language: 'en' })}>
             <Text style={{ color: colors.secondary }}>Speak</Text>
           </Pressable>
         </View>
@@ -104,42 +112,84 @@ export function TranslatorScreen({ navigation }: ToolProps<'Translator'>) {
         <View key={`${item.text}-${item.result}`} style={{ borderRadius: radii[12], backgroundColor: colors.surface, padding: spacing[12] }}>
           <Text style={{ color: colors.secondary, fontSize: 12 }}>{item.text}</Text>
           <Text style={{ color: colors.text }}>{item.result}</Text>
+          <Pressable accessibilityRole="button" onPress={() => {
+            const updated = history.map(entry => entry.text === item.text && entry.result === item.result
+              ? { ...entry, favourite: !entry.favourite }
+              : entry);
+            setHistory(updated);
+            void AsyncStorage.setItem(translationHistoryKey, JSON.stringify(updated));
+          }} style={{ minHeight: 40, justifyContent: 'center', alignSelf: 'flex-start' }}>
+            <Text style={{ color: item.favourite ? colors.accent : colors.secondary, fontWeight: '700' }}>
+              {item.favourite ? 'Saved phrase' : 'Save phrase'}
+            </Text>
+          </Pressable>
         </View>
       ))}
     </ScrollView>
   );
 }
 
-type Contact = { id: string; label: string; phone: string };
-
 export function TravelGuardianScreen({ navigation }: ToolProps<'TravelGuardian'>) {
   const { colors, spacing, radii } = useTheme();
   const { width } = useWindowDimensions();
   const layout = getLayout(width);
   const ownerId = useAppSelector(state => state.auth.user?.id ?? 'guest');
-  const [contacts, setContacts] = useState<Contact[]>([]);
+  const [contacts, setContacts] = useState<EmergencyContactRecord[]>([]);
   const [label, setLabel] = useState('');
   const [phone, setPhone] = useState('');
+  const [contactError, setContactError] = useState<string | null>(null);
+  const [shareError, setShareError] = useState<string | null>(null);
 
   useEffect(() => {
-    void AsyncStorage.getItem(`terraquest.guardian.contacts.v1.${ownerId}`).then(value => {
-      if (!value) return;
-      try { setContacts(JSON.parse(value) as Contact[]); } catch { setContacts([]); }
-    });
+    void listEmergencyContacts(ownerId).then(setContacts);
   }, [ownerId]);
 
   async function saveContact() {
-    if (!label.trim() || !phone.trim()) return;
-    const updated = [...contacts, { id: `${Date.now()}`, label: label.trim(), phone: phone.trim() }];
+    if (!label.trim() || !/^[0-9+().\-\s]{5,32}$/.test(phone.trim())) {
+      setContactError('Enter a contact label and a valid phone number.');
+      return;
+    }
+    const updated = await saveEmergencyContact(ownerId, {
+      id: `${Date.now()}`,
+      label: label.trim(),
+      phone: phone.trim(),
+    });
     setContacts(updated);
     setLabel('');
     setPhone('');
-    await AsyncStorage.setItem(`terraquest.guardian.contacts.v1.${ownerId}`, JSON.stringify(updated));
+    setContactError(null);
+  }
+
+  async function removeContact(contactId: string) {
+    setContacts(await deleteEmergencyContact(ownerId, contactId));
   }
 
   async function shareLocation() {
+    setShareError(null);
+    let location = await getLastKnownLocation(ownerId);
+    try {
+      const permission = await Location.requestForegroundPermissionsAsync();
+      if (permission.status === 'granted') {
+        const current = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+        location = {
+          latitude: current.coords.latitude,
+          longitude: current.coords.longitude,
+          accuracy: current.coords.accuracy,
+          timestamp: current.timestamp,
+        };
+        await saveLastKnownLocation(ownerId, location);
+      }
+    } catch {
+      // The user explicitly requested sharing, so a saved last-known position remains an option.
+    }
+    if (!location) {
+      setShareError('No current or previously saved location is available to share.');
+      return;
+    }
+    const coordinates = `${location.latitude.toFixed(5)}, ${location.longitude.toFixed(5)}`;
+    const mapLink = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(coordinates)}`;
     await Share.share({
-      message: 'I am using TerraQuest Travel Guardian. This message does not automatically contact emergency services. Please follow up and check my current location.',
+      message: `Location recorded ${new Date(location.timestamp).toLocaleString()}: ${coordinates}\n${mapLink}\n\nThis message does not contact emergency services.`,
     });
   }
 
@@ -151,6 +201,7 @@ export function TravelGuardianScreen({ navigation }: ToolProps<'TravelGuardian'>
         <Text style={{ color: colors.text, fontWeight: '700' }}>Emergency contacts</Text>
         <TextInput value={label} onChangeText={setLabel} placeholder="Contact label" placeholderTextColor={colors.secondary} style={{ height: 48, borderRadius: radii[12], borderWidth: 1, borderColor: colors.border, color: colors.text, paddingHorizontal: 14 }} />
         <TextInput value={phone} onChangeText={setPhone} placeholder="Phone number" placeholderTextColor={colors.secondary} keyboardType="phone-pad" style={{ height: 48, borderRadius: radii[12], borderWidth: 1, borderColor: colors.border, color: colors.text, paddingHorizontal: 14 }} />
+        {contactError ? <Text accessibilityRole="alert" style={{ color: colors.error }}>{contactError}</Text> : null}
         <Pressable accessibilityRole="button" onPress={() => void saveContact()} style={{ minHeight: 48, borderRadius: radii[14], backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center' }}>
           <Text style={{ color: colors.onAccent, fontWeight: '800' }}>Save contact</Text>
         </Pressable>
@@ -160,13 +211,17 @@ export function TravelGuardianScreen({ navigation }: ToolProps<'TravelGuardian'>
               <Text style={{ color: colors.text, fontWeight: '700' }}>{contact.label}</Text>
               <Text style={{ color: colors.secondary }}>{contact.phone}</Text>
             </View>
-            <Pressable accessibilityRole="button" onPress={() => void Linking.openURL(`tel:${contact.phone.replace(/[^0-9+]/g, '')}`)}><Text style={{ color: colors.accent, fontWeight: '700' }}>Dial</Text></Pressable>
+            <View style={{ flexDirection: 'row', gap: 12 }}>
+              <Pressable accessibilityRole="button" onPress={() => void Linking.openURL(`tel:${contact.phone.replace(/[^0-9+]/g, '')}`)} style={{ minHeight: 44, justifyContent: 'center' }}><Text style={{ color: colors.accent, fontWeight: '700' }}>Dial</Text></Pressable>
+              <Pressable accessibilityRole="button" onPress={() => void removeContact(contact.id)} style={{ minHeight: 44, justifyContent: 'center' }}><Text style={{ color: colors.error, fontWeight: '700' }}>Delete</Text></Pressable>
+            </View>
           </View>
         ))}
       </View>
       <Pressable accessibilityRole="button" onPress={() => void shareLocation()} style={{ minHeight: 48, borderRadius: radii[14], borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' }}>
-        <Text style={{ color: colors.text, fontWeight: '700' }}>Share location message</Text>
+        <Text style={{ color: colors.text, fontWeight: '700' }}>Share current or last known location</Text>
       </Pressable>
+      {shareError ? <Text accessibilityRole="alert" style={{ color: colors.error }}>{shareError}</Text> : null}
       <Pressable accessibilityRole="button" onPress={() => void Linking.openURL('https://travel.state.gov/content/travel/en/international-travel.html')} style={{ minHeight: 48, borderRadius: radii[14], borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' }}>
         <Text style={{ color: colors.accent, fontWeight: '700' }}>Open official US travel advisories</Text>
       </Pressable>
@@ -183,14 +238,11 @@ export function DigitalPassportScreen({ navigation }: ToolProps<'DigitalPassport
   const [trips, setTrips] = useState<Trip[]>([]);
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
-  const [entries, setEntries] = useState<{ id: string; title: string; body: string; visitedAt: string }[]>([]);
+  const [entries, setEntries] = useState<TravelJournalEntry[]>([]);
 
   useEffect(() => {
     void listTrips(ownerId).then(setTrips);
-    void AsyncStorage.getItem(`terraquest.passport.entries.v1.${ownerId}`).then(value => {
-      if (!value) return;
-      try { setEntries(JSON.parse(value)); } catch { setEntries([]); }
-    });
+    void listJournalEntries(ownerId).then(setEntries);
   }, [ownerId]);
 
   const visitedCodes = Array.from(new Set(trips.flatMap(trip =>
@@ -199,11 +251,14 @@ export function DigitalPassportScreen({ navigation }: ToolProps<'DigitalPassport
 
   async function saveEntry() {
     if (!title.trim() || !body.trim()) return;
-    const updated = [{ id: `${Date.now()}`, title: title.trim(), body: body.trim(), visitedAt: new Date().toISOString() }, ...entries];
-    setEntries(updated);
+    setEntries(await saveJournalEntry(ownerId, {
+      id: `${Date.now()}`,
+      title: title.trim(),
+      body: body.trim(),
+      visitedAt: new Date().toISOString(),
+    }));
     setTitle('');
     setBody('');
-    await AsyncStorage.setItem(`terraquest.passport.entries.v1.${ownerId}`, JSON.stringify(updated));
   }
 
   return (
@@ -236,6 +291,9 @@ export function DigitalPassportScreen({ navigation }: ToolProps<'DigitalPassport
           <Text style={{ color: colors.text, fontFamily: typography.heading, fontSize: 17, fontWeight: '700' }}>{entry.title}</Text>
           <Text style={{ color: colors.secondary, fontSize: 12 }}>{new Date(entry.visitedAt).toLocaleDateString()}</Text>
           <Text style={{ color: colors.text }}>{entry.body}</Text>
+          <Pressable accessibilityRole="button" onPress={async () => setEntries(await deleteJournalEntry(ownerId, entry.id))} style={{ minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' }}>
+            <Text style={{ color: colors.error, fontWeight: '700' }}>Delete entry</Text>
+          </Pressable>
         </View>
       ))}
     </ScrollView>

@@ -12,7 +12,7 @@ TerraQuest is an offline-first global discovery and travel intelligence mobile a
 
 ## Platform
 
-TerraQuest uses Expo SDK 58, React Native 0.88.1, and TypeScript. Its React Native source, feature structure, Git repository, assignment materials, and native Android/iOS folders are retained. The app can be opened in Expo Go for normal development; the native folders remain available for an Expo development build if a future feature needs native code outside Expo Go.
+TerraQuest uses Expo SDK 58, React Native 0.88.2, and TypeScript. Its React Native source, feature structure, Git repository, assignment materials, and Android project are retained; there is no checked-in iOS project. The app can be opened in Expo Go for normal development. Features that require a native module outside Expo Go need a supported development build.
 
 The existing Android SDK/NDK configuration was not changed by the Expo migration. Expo Go development does not use the local Android Gradle build.
 
@@ -80,6 +80,7 @@ npm start -- --go --tunnel
 - The NestJS backend owns authentication, sessions, profile data and server-side TerraMind integration. It proxies REST Countries v5 reads for Expo Web and native builds, keeping the provider API key on the server and avoiding browser CORS failures. Groq credentials are backend-only.
 
 See [docs/architecture.md](./docs/architecture.md), [docs/development-plan.md](./docs/development-plan.md), [docs/design-system.md](./docs/design-system.md), and [docs/assignment-compliance.md](./docs/assignment-compliance.md).
+See [MANUAL_SETUP.md](./MANUAL_SETUP.md) for credential, OAuth, billing, and device setup steps.
 
 ## Implemented experience
 
@@ -92,8 +93,8 @@ See [docs/architecture.md](./docs/architecture.md), [docs/development-plan.md](.
 - Online TerraMind conversation history and Groq tool-calling when configured; clearly labelled local fallback otherwise
 - Four-tab Explore / TerraReels / Atlas / Profile navigation with a persistent floating TerraMind assistant and country/reel context
 - Pixabay-backed, attributed destination photography and portrait travel videos; server-side 24-hour search caching and hosted image assets
-- Foreground Live Radar with Expo Location, reverse geocoding, Google Places/Routes adapters, offline saved places and Google Maps links
-- Offline trip planning, destination packs, reconnect mutation queues and an offline travel wallet with CSV export
+- Foreground Live Radar with Expo Location, reverse geocoding, Google Places/Routes adapters and Google Maps links; offline bookmarks retain only permitted Google Place IDs, not provider place details
+- Offline trip planning, destination packs, reconnect mutation queues and an offline travel wallet with CSV export and cached daily currency reference rates
 - Travel translator with optional Google Cloud Translation, text-to-speech and offline essential phrases
 - Travel Guardian and a digital passport based on actual trips, favourites and offline diary entries
 
@@ -127,10 +128,8 @@ GOOGLE_ROUTES_API_KEY=
 GOOGLE_TRANSLATE_API_KEY=
 GOOGLE_OAUTH_CLIENT_ID=
 GOOGLE_OAUTH_CLIENT_SECRET=
-GOOGLE_WEB_CLIENT_ID=
-GOOGLE_ANDROID_CLIENT_ID=
-GOOGLE_IOS_CLIENT_ID=
 GOOGLE_OAUTH_REDIRECT_URI=
+GOOGLE_TOKEN_ENCRYPTION_KEY=
 ```
 
 Restrict each API key by its Google Cloud API and server IP when deploying. Live Radar and Routes return clear unavailable errors until Places/Routes credentials are configured. Google Cloud Translation uses the backend and is not sent to the Expo client. The app continues to work for local positioning, saved places, trips and offline phrases when provider credentials are absent.
@@ -138,24 +137,24 @@ Restrict each API key by its Google Cloud API and server IP when deploying. Live
 ### Google OAuth and API setup
 
 - Google Cloud APIs: enable **Places API (New)**, **Routes API**, **Cloud Translation API**, and **Google Calendar API** only when the matching integration is used.
-- Google OAuth 2.0: create one Web OAuth client for backend callbacks and, if native Google Sign-In is added, separate Android/iOS/OAuth clients. Android uses the SHA-1/SHA-256 signing certificate and package `com.terraquest.app`; iOS uses bundle ID `com.terraquest.app`.
+- Google OAuth 2.0: create one Web OAuth client for the fixed backend callback. This is account linking only; Google Sign-In is not implemented.
 - Minimum scopes:
-  - Google Sign-In: `openid`, `email`, `profile`
-  - Calendar: `https://www.googleapis.com/auth/calendar.events`
+  - Account linking: `openid`, `email`
+  - Calendar read-only: `https://www.googleapis.com/auth/calendar.events.readonly`
   - Drive backup: `https://www.googleapis.com/auth/drive.appdata`
-  - Optional Gmail import: `https://www.googleapis.com/auth/gmail.readonly`
+  - Optional Gmail preview: `https://www.googleapis.com/auth/gmail.readonly`
 - Restrict API keys:
   - Places/Routes: HTTP referrer restrictions are insufficient for mobile/native calls; use an Android app restriction with package and signing certificate, or keep server proxy keys restricted to server IPs.
   - Translation: restrict the key to the backend server IP or VPC, enable only Cloud Translation API.
   - OAuth client secrets must remain in `backend/.env` and never in `EXPO_PUBLIC_*` variables.
-- Set `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `GOOGLE_OAUTH_REDIRECT_URI`, `GOOGLE_WEB_CLIENT_ID`, `GOOGLE_ANDROID_CLIENT_ID`, and `GOOGLE_IOS_CLIENT_ID`.
-- Calendar `.ics` export and Google Calendar `render?action=TEMPLATE` links are available without OAuth. OAuth synchronization, Google Sign-In session exchange, Drive backup and Gmail import remain explicit consent boundaries until authorized credentials and callback/token storage are configured. No Gmail or Drive data is inferred or imported locally.
+- Set `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `GOOGLE_OAUTH_REDIRECT_URI`, and `GOOGLE_TOKEN_ENCRYPTION_KEY`.
+- Calendar `.ics` export and Google Calendar `render?action=TEMPLATE` links are available without OAuth. The linked Google Calendar API is read-only; Gmail displays a consented message preview but does not import bookings.
 
 ### Licensed offline maps
 
 No Google Maps or Google-provided map tiles are cached. For a native development build, use **MapLibre Native** only with a provider whose terms permit offline tile storage, for example an explicitly licensed commercial tile provider or a suitable map service. Add provider attribution, tile caching limits and expiry. MapLibre is not part of Expo Go and requires `npx expo prebuild` and a development build. The current country/atlas experience remains functional without native map tiles.
 
-Camera OCR requires a native development build and an OCR SDK; it is not claimed as available in Expo Go. Google Sign-In, Drive backup, Calendar OAuth and Gmail import require separate OAuth credentials and consent flows and are documented integration boundaries rather than fake live integrations.
+Camera OCR requires a native development build and an OCR SDK; it is not claimed as available in Expo Go. OAuth account linking, Calendar read, Drive backup/restore and the optional Gmail preview require the configured backend Web client and explicit consent. See [MANUAL_SETUP.md](./MANUAL_SETUP.md) for exact configuration. Google Sign-In is not implemented.
 
 Expo Web and native builds load the country catalogue through `GET /api/countries` and profiles through `GET /api/countries/:code`. The backend adapts REST Countries v5 responses to TerraQuest's country model, keeping its API key server-side. Both platforms use the existing country cache for offline access. The public REST Countries demo key returns only a sample record; a personal key is required for the complete catalogue.
 

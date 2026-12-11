@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, Share, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../../navigation/types';
@@ -6,7 +6,19 @@ import { useAppSelector } from '../../app/hooks';
 import { useTheme } from '../../theme/ThemeProvider';
 import { BrandHeader, ScreenIntro } from '../../shared/components/ExpeditionUI';
 import { getLayout } from '../../theme/tokens';
-import { deleteExpense, listExpenses, listTrips, saveExpense, updateExpense, type Expense, type Trip } from '../../services/travelStorage';
+import { fetchCurrencyRates } from '../../services/currencyRates';
+import {
+  deleteExpense,
+  getExchangeRateSnapshot,
+  listExpenses,
+  listTrips,
+  saveExchangeRateSnapshot,
+  saveExpense,
+  updateExpense,
+  type Expense,
+  type ExchangeRateSnapshot,
+  type Trip,
+} from '../../services/travelStorage';
 
 const categories: Expense['category'][] = ['food', 'accommodation', 'transport', 'shopping', 'entertainment', 'other'];
 
@@ -21,25 +33,93 @@ export function TravelWalletScreen({ navigation }: NativeStackScreenProps<RootSt
   const [currency, setCurrency] = useState('USD');
   const [category, setCategory] = useState<Expense['category']>('food');
   const [description, setDescription] = useState('');
+  const [selectedTripId, setSelectedTripId] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [editingExpenseId, setEditingExpenseId] = useState<string | null>(null);
+  const [conversionAmount, setConversionAmount] = useState('1');
+  const [conversionFrom, setConversionFrom] = useState('USD');
+  const [conversionTo, setConversionTo] = useState('EUR');
+  const [conversionResult, setConversionResult] = useState<{ amount: number; snapshot: ExchangeRateSnapshot; cached: boolean } | null>(null);
+  const [conversionError, setConversionError] = useState<string | null>(null);
+  const conversionTouched = useRef(false);
 
   useEffect(() => {
-    void listExpenses(ownerId).then(setExpenses);
-    void listTrips(ownerId).then(setTrips);
+    void Promise.all([listExpenses(ownerId), listTrips(ownerId)])
+      .then(([savedExpenses, savedTrips]) => {
+        setExpenses(savedExpenses);
+        setTrips(savedTrips);
+        if (!conversionTouched.current) {
+          const codes = Array.from(new Set([
+            ...savedTrips.map(trip => trip.currency),
+            ...savedExpenses.map(expense => expense.currency),
+          ])).sort();
+          setConversionFrom(current => codes.includes(current) ? current : codes[0] ?? current);
+          setConversionTo(current => (
+            codes.includes(current) || current === 'USD' || current === 'EUR'
+              ? current
+              : codes.find(code => code !== codes[0]) ?? current
+          ));
+        }
+      })
+      .catch(cause => setError(cause instanceof Error
+        ? `Saved wallet data could not be loaded: ${cause.message}`
+        : 'Saved wallet data could not be loaded.'));
   }, [ownerId]);
 
-  const total = useMemo(() => expenses.reduce((sum, expense) => sum + expense.amount, 0), [expenses]);
-  const budget = useMemo(() => trips.reduce((sum, trip) => sum + trip.budget, 0), [trips]);
-  const categoryTotals = useMemo(() => Object.fromEntries(categories.map(item => [
-    item,
-    expenses.filter(expense => expense.category === item).reduce((sum, expense) => sum + expense.amount, 0),
-  ])) as Record<Expense['category'], number>, [expenses]);
+  const currencyCodes = useMemo(
+    () => Array.from(new Set([...trips.map(trip => trip.currency), ...expenses.map(expense => expense.currency)])).sort(),
+    [trips, expenses],
+  );
+  const budgetByCurrency = useMemo(() => Object.fromEntries(currencyCodes.map(code => [
+    code,
+    trips.filter(trip => trip.currency === code).reduce((sum, trip) => sum + trip.budget, 0),
+  ])) as Record<string, number>, [currencyCodes, trips]);
+  const spentByCurrency = useMemo(() => Object.fromEntries(currencyCodes.map(code => [
+    code,
+    expenses.filter(expense => expense.currency === code).reduce((sum, expense) => sum + expense.amount, 0),
+  ])) as Record<string, number>, [currencyCodes, expenses]);
+
+  async function convertCurrency() {
+    const numericAmount = Number(conversionAmount);
+    const from = conversionFrom.trim().toUpperCase();
+    const to = conversionTo.trim().toUpperCase();
+    if (!Number.isFinite(numericAmount) || numericAmount <= 0 || !/^[A-Z]{3}$/.test(from) || !/^[A-Z]{3}$/.test(to)) {
+      setConversionError('Enter an amount greater than zero and valid three-letter currency codes.');
+      return;
+    }
+    setConversionError(null);
+    try {
+      const snapshot = await fetchCurrencyRates(from, [to]);
+      await saveExchangeRateSnapshot(ownerId, snapshot);
+      setConversionResult({ amount: numericAmount * (from === to ? 1 : snapshot.rates[to] ?? 0), snapshot, cached: false });
+    } catch (cause) {
+      let cached: ExchangeRateSnapshot | null;
+      try {
+        cached = await getExchangeRateSnapshot(ownerId, from);
+      } catch (cacheCause) {
+        setConversionResult(null);
+        setConversionError(cacheCause instanceof Error
+          ? `Live rates failed and saved rates could not be read: ${cacheCause.message}`
+          : 'Live rates failed and saved rates could not be read.');
+        return;
+      }
+      const rate = from === to ? 1 : cached?.rates[to];
+      if (cached && typeof rate === 'number' && rate > 0) {
+        setConversionResult({ amount: numericAmount * rate, snapshot: cached, cached: true });
+        setConversionError('Live rates are unavailable; showing the last saved reference rate.');
+      } else {
+        setConversionError(cause instanceof Error
+          ? `${cause.message} No cached rate is available for ${from} to ${to}.`
+          : `No live or cached rate is available for ${from} to ${to}.`);
+        setConversionResult(null);
+      }
+    }
+  }
 
   async function createExpense() {
     const numericAmount = Number(amount);
-    if (!numericAmount || numericAmount < 0 || !description.trim()) {
-      setError('Enter an amount and description.');
+    if (!Number.isFinite(numericAmount) || numericAmount <= 0 || !description.trim()) {
+      setError('Enter an amount greater than zero and a description.');
       return;
     }
     if (!/^[A-Z]{3}$/.test(currency)) {
@@ -47,27 +127,34 @@ export function TravelWalletScreen({ navigation }: NativeStackScreenProps<RootSt
       return;
     }
     const existing = expenses.find(expense => expense.id === editingExpenseId);
-    const updated = existing
-      ? await updateExpense(ownerId, {
-        ...existing,
-        category,
-        amount: numericAmount,
-        currency,
-        description: description.trim(),
-        spentAt: existing.spentAt,
-      })
-      : await saveExpense(ownerId, {
-        category,
-        amount: numericAmount,
-        currency,
-        description: description.trim(),
-        spentAt: new Date().toISOString(),
-      });
-    setExpenses(updated);
-    setAmount('');
-    setDescription('');
-    setError(null);
-    setEditingExpenseId(null);
+    try {
+      const updated = existing
+        ? await updateExpense(ownerId, {
+          ...existing,
+          category,
+          amount: numericAmount,
+          currency,
+          description: description.trim(),
+          tripId: selectedTripId || null,
+          spentAt: existing.spentAt,
+        })
+        : await saveExpense(ownerId, {
+          category,
+          amount: numericAmount,
+          currency,
+          description: description.trim(),
+          ...(selectedTripId ? { tripId: selectedTripId } : {}),
+          spentAt: new Date().toISOString(),
+        });
+      setExpenses(updated);
+      setAmount('');
+      setDescription('');
+      setSelectedTripId('');
+      setError(null);
+      setEditingExpenseId(null);
+    } catch (cause) {
+      setError(cause instanceof Error ? `Expense could not be saved: ${cause.message}` : 'Expense could not be saved.');
+    }
   }
 
   function startEditing(expense: Expense) {
@@ -76,6 +163,7 @@ export function TravelWalletScreen({ navigation }: NativeStackScreenProps<RootSt
     setCurrency(expense.currency);
     setCategory(expense.category);
     setDescription(expense.description);
+    setSelectedTripId(expense.tripId ?? '');
   }
 
   async function exportCsv() {
@@ -88,21 +176,59 @@ export function TravelWalletScreen({ navigation }: NativeStackScreenProps<RootSt
     await Share.share({ title: 'TerraQuest expense export', message: csv });
   }
 
+  async function removeExpense(id: string) {
+    try {
+      setExpenses(await deleteExpense(ownerId, id));
+      setError(null);
+    } catch (cause) {
+      setError(cause instanceof Error ? `Expense could not be deleted: ${cause.message}` : 'Expense could not be deleted.');
+    }
+  }
+
   return (
     <ScrollView style={{ flex: 1, backgroundColor: colors.background }} contentContainerStyle={{ width: '100%', maxWidth: layout.contentMaxWidth, alignSelf: 'center', padding: layout.gutter, gap: spacing[16], paddingBottom: 128 }}>
       <BrandHeader compact showBack />
-      <ScreenIntro eyebrow="Smart travel wallet" title="Trip spending" description="Record expenses offline and export a complete CSV." />
+      <ScreenIntro eyebrow="Smart travel wallet" title="Trip spending" description="Record expenses offline. Totals remain grouped by currency; rate conversions use a dated reference source." />
+      <View style={{ borderRadius: radii[20], backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, padding: spacing[16], gap: spacing[12] }}>
+        <Text style={{ color: colors.text, fontFamily: typography.heading, fontSize: 18 }}>Currency reference</Text>
+        <Text style={{ color: colors.secondary, fontSize: 12 }}>Frankfurter provides reference rates from central-bank sources; this is not a real-time trading quote. The latest successful rate is saved for offline use.</Text>
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <TextInput value={conversionAmount} onChangeText={setConversionAmount} keyboardType="decimal-pad" accessibilityLabel="Amount to convert" style={{ flex: 1, height: 48, borderRadius: radii[12], borderWidth: 1, borderColor: colors.border, color: colors.text, paddingHorizontal: 12 }} />
+          <TextInput value={conversionFrom} onChangeText={value => {
+            conversionTouched.current = true;
+            setConversionFrom(value.toUpperCase());
+          }} accessibilityLabel="Source currency code" autoCapitalize="characters" maxLength={3} style={{ width: 76, height: 48, borderRadius: radii[12], borderWidth: 1, borderColor: colors.border, color: colors.text, textAlign: 'center' }} />
+          <TextInput value={conversionTo} onChangeText={value => {
+            conversionTouched.current = true;
+            setConversionTo(value.toUpperCase());
+          }} accessibilityLabel="Target currency code" autoCapitalize="characters" maxLength={3} style={{ width: 76, height: 48, borderRadius: radii[12], borderWidth: 1, borderColor: colors.border, color: colors.text, textAlign: 'center' }} />
+        </View>
+        {conversionError ? <Text accessibilityRole="alert" style={{ color: colors.error }}>{conversionError}</Text> : null}
+        {conversionResult ? (
+          <Text style={{ color: colors.text }}>
+            {conversionResult.amount.toFixed(2)} {conversionTo} · {conversionFrom === conversionTo
+              ? 'same currency; no rate lookup needed'
+              : `reference date ${conversionResult.snapshot.date} · ${conversionResult.cached ? 'cached offline' : 'updated online'}`}
+          </Text>
+        ) : null}
+        <Pressable accessibilityRole="button" onPress={() => void convertCurrency()} style={{ minHeight: 44, borderRadius: radii[12], borderWidth: 1, borderColor: colors.accent, alignItems: 'center', justifyContent: 'center' }}>
+          <Text style={{ color: colors.accent, fontWeight: '700' }}>Get reference rate</Text>
+        </Pressable>
+      </View>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
-        {[
-          ['TOTAL SPENT', total.toFixed(2)],
-          ['TRIP BUDGET', budget.toFixed(2)],
-          ['REMAINING', (budget - total).toFixed(2)],
-        ].map(([label, value]) => (
-          <View key={label} style={{ flexBasis: layout.isDesktop ? '31%' : '47%', flexGrow: 1, minHeight: 110, borderRadius: radii[16], backgroundColor: colors.elevated, borderWidth: 1, borderColor: colors.border, padding: spacing[16], justifyContent: 'center' }}>
-            <Text style={{ color: colors.secondary, fontFamily: typography.mono, fontSize: 10 }}>{label}</Text>
-            <Text style={{ color: label === 'REMAINING' && budget - total < 0 ? colors.error : colors.text, fontFamily: typography.heading, fontSize: 24, fontWeight: '800' }}>{value}</Text>
+        {currencyCodes.map(code => (
+          <View key={code} style={{ flexBasis: layout.isDesktop ? '31%' : '47%', flexGrow: 1, minHeight: 110, borderRadius: radii[16], backgroundColor: colors.elevated, borderWidth: 1, borderColor: colors.border, padding: spacing[16], justifyContent: 'center', gap: 4 }}>
+            <Text style={{ color: colors.secondary, fontFamily: typography.mono, fontSize: 10 }}>{code} · SPENT</Text>
+            <Text style={{ color: colors.text, fontFamily: typography.heading, fontSize: 24, fontWeight: '800' }}>{spentByCurrency[code]?.toFixed(2) ?? '0.00'}</Text>
+            <Text style={{ color: colors.secondary, fontSize: 12 }}>
+              Budget {budgetByCurrency[code]?.toFixed(2) ?? '0.00'} · Remaining {((budgetByCurrency[code] ?? 0) - (spentByCurrency[code] ?? 0)).toFixed(2)}
+            </Text>
+            {(budgetByCurrency[code] ?? 0) > 0 && (spentByCurrency[code] ?? 0) > (budgetByCurrency[code] ?? 0)
+              ? <Text style={{ color: colors.error, fontSize: 12, fontWeight: '700' }}>Budget exceeded</Text>
+              : null}
           </View>
         ))}
+        {currencyCodes.length === 0 ? <Text style={{ color: colors.secondary }}>Create a trip or expense to see wallet totals.</Text> : null}
       </View>
       <View style={{ borderRadius: radii[20], backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, padding: spacing[16], gap: spacing[12] }}>
         <Text style={{ color: colors.text, fontFamily: typography.heading, fontSize: 18 }}>{editingExpenseId ? 'Edit expense' : 'Add expense'}</Text>
@@ -118,21 +244,49 @@ export function TravelWalletScreen({ navigation }: NativeStackScreenProps<RootSt
           ))}
         </ScrollView>
         <TextInput value={description} onChangeText={setDescription} placeholder="Description" placeholderTextColor={colors.secondary} style={{ height: 48, borderRadius: radii[12], borderWidth: 1, borderColor: colors.border, color: colors.text, paddingHorizontal: 14 }} />
+        {trips.length > 0 ? (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+            <Pressable accessibilityRole="button" accessibilityState={{ selected: !selectedTripId }} onPress={() => setSelectedTripId('')} style={{ minHeight: 40, borderRadius: radii.pill, borderWidth: 1, borderColor: !selectedTripId ? colors.accent : colors.border, paddingHorizontal: 12, justifyContent: 'center' }}>
+              <Text style={{ color: !selectedTripId ? colors.accent : colors.text, fontSize: 12 }}>Unassigned</Text>
+            </Pressable>
+            {trips.map(trip => (
+              <Pressable key={trip.id} accessibilityRole="button" accessibilityState={{ selected: selectedTripId === trip.id }} onPress={() => setSelectedTripId(trip.id)} style={{ minHeight: 40, borderRadius: radii.pill, borderWidth: 1, borderColor: selectedTripId === trip.id ? colors.accent : colors.border, paddingHorizontal: 12, justifyContent: 'center' }}>
+                <Text style={{ color: selectedTripId === trip.id ? colors.accent : colors.text, fontSize: 12 }}>{trip.name}</Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+        ) : null}
         {error ? <Text accessibilityRole="alert" style={{ color: colors.error }}>{error}</Text> : null}
         <Pressable accessibilityRole="button" onPress={() => void createExpense()} style={{ minHeight: 48, borderRadius: radii[14], backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center' }}>
           <Text style={{ color: colors.onAccent, fontWeight: '800' }}>{editingExpenseId ? 'Save changes' : 'Save expense'}</Text>
         </Pressable>
       </View>
       <View style={{ borderRadius: radii[16], backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, padding: spacing[16], gap: 8 }}>
-        <Text style={{ color: colors.text, fontWeight: '700' }}>Category spending</Text>
-        {categories.map(item => (
-          <View key={item} style={{ gap: 4 }}>
-            <Text style={{ color: colors.secondary, textTransform: 'capitalize', fontSize: 12 }}>{item} · {categoryTotals[item].toFixed(2)}</Text>
-            <View style={{ height: 8, borderRadius: 4, backgroundColor: colors.elevated, overflow: 'hidden' }}>
-              <View style={{ height: 8, width: `${total ? Math.min(100, (categoryTotals[item] / total) * 100) : 0}%`, backgroundColor: colors.accent }} />
+        <Text style={{ color: colors.text, fontWeight: '700' }}>Category spending by currency</Text>
+        {currencyCodes.map(code => {
+          const currencyTotal = spentByCurrency[code] ?? 0;
+          return (
+            <View key={code} style={{ gap: 6, paddingTop: spacing[8] }}>
+              <Text style={{ color: colors.accent, fontWeight: '800' }}>{code}</Text>
+              {categories.map(item => {
+                const amountForCategory = expenses
+                  .filter(expense => expense.currency === code && expense.category === item)
+                  .reduce((sum, expense) => sum + expense.amount, 0);
+                return (
+                  <View key={item} style={{ gap: 4 }}>
+                    <Text style={{ color: colors.secondary, textTransform: 'capitalize', fontSize: 12 }}>{item} · {amountForCategory.toFixed(2)}</Text>
+                    <View style={{ height: 8, borderRadius: 4, backgroundColor: colors.elevated, overflow: 'hidden' }}>
+                      <View style={{ height: 8, width: `${currencyTotal ? Math.min(100, (amountForCategory / currencyTotal) * 100) : 0}%`, backgroundColor: colors.accent }} />
+                    </View>
+                  </View>
+                );
+              })}
             </View>
-          </View>
-        ))}
+          );
+        })}
+        {currencyCodes.length === 0 ? (
+          <Text style={{ color: colors.secondary }}>No spending to chart yet.</Text>
+        ) : null}
       </View>
       <View style={{ gap: spacing[12] }}>
         {expenses.map(expense => (
@@ -146,7 +300,7 @@ export function TravelWalletScreen({ navigation }: NativeStackScreenProps<RootSt
               <Pressable accessibilityRole="button" onPress={() => startEditing(expense)}>
                 <Text style={{ color: colors.accent }}>Edit</Text>
               </Pressable>
-              <Pressable accessibilityRole="button" onPress={async () => setExpenses(await deleteExpense(ownerId, expense.id))}>
+              <Pressable accessibilityRole="button" onPress={() => void removeExpense(expense.id)}>
                 <Text style={{ color: colors.error }}>Delete</Text>
               </Pressable>
             </View>

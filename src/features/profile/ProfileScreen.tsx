@@ -1,8 +1,10 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useEffect, useRef, useState } from 'react';
+import type { CompositeScreenProps } from '@react-navigation/native';
 import { Alert, Image, Platform, Pressable, ScrollView, Switch, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
-import type { AppTabParamList } from '../../navigation/types';
+import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import type { AppTabParamList, RootStackParamList } from '../../navigation/types';
 import { useAppDispatch, useAppSelector } from '../../app/hooks';
 import { setThemePreference, type ThemePreference } from '../../app/preferencesSlice';
 import { clearAuthenticatedUser, logout, updateAuthenticatedUser } from '../auth/authSlice';
@@ -27,7 +29,12 @@ import { useTheme } from '../../theme/ThemeProvider';
 import { BrandHeader, PixabayPhotoImage, ScreenIntro } from '../../shared/components/ExpeditionUI';
 import { getLayout } from '../../theme/tokens';
 
-export function ProfileScreen(_props: BottomTabScreenProps<AppTabParamList, 'Profile'>) {
+type ProfileProps = CompositeScreenProps<
+  BottomTabScreenProps<AppTabParamList, 'Profile'>,
+  NativeStackScreenProps<RootStackParamList>
+>;
+
+export function ProfileScreen({ navigation }: ProfileProps) {
   const dispatch = useAppDispatch();
   const auth = useAppSelector(state => state.auth);
   const favourites = useAppSelector(state => state.favourites.items);
@@ -348,6 +355,18 @@ export function ProfileScreen(_props: BottomTabScreenProps<AppTabParamList, 'Pro
         </View>
       </View>
       <ScreenIntro eyebrow="Expedition settings" title="Your profile" description="Personalize how TerraQuest travels with you." />
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Manage Google integrations"
+        onPress={() => navigation.navigate('GoogleIntegrations')}
+        style={{ minHeight: 56, borderRadius: radii[16], borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, paddingHorizontal: spacing[16], flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}
+      >
+        <View>
+          <Text style={{ color: colors.text, fontWeight: '700' }}>Google integrations</Text>
+          <Text style={{ color: colors.secondary, fontSize: 12 }}>Calendar, private Drive backup and optional Gmail preview</Text>
+        </View>
+        <Text style={{ color: colors.accent, fontWeight: '700' }}>Manage</Text>
+      </Pressable>
       <View style={{ borderRadius: radii[20], backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, padding: spacing[20], gap: 6 }}>
         <Text style={{ color: colors.accent, fontFamily: typography.mono, fontSize: 11 }}>TERRAQUEST MEMBER</Text>
         <Text style={{ color: colors.text, fontFamily: typography.heading, fontSize: 24 }}>
