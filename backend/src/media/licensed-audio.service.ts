@@ -173,7 +173,11 @@ export class LicensedAudioService {
     if (!normalized || normalized.length > 100 || /[\u0000-\u001f]/.test(normalized)) {
       throw new BadRequestException('The sound search query must be between 1 and 100 characters');
     }
-    return normalized;
+    const uniqueWords = normalized
+      .toLowerCase()
+      .split(' ')
+      .filter((word, index, words) => word.length > 0 && words.indexOf(word) === index);
+    return uniqueWords.slice(0, 6).join(' ');
   }
 
   private enforceRateLimit(): void {

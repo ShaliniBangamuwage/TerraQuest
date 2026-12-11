@@ -73,6 +73,8 @@ export class PixabayMediaService {
   private readonly cacheDirectory: string;
   private readonly apiKey: string | undefined;
   private readonly providerRequests: number[] = [];
+  private readonly inFlightSearches = new Map<string, Promise<unknown>>();
+  private providerRetryAfterUntil = 0;
 
   constructor(config: ConfigService) {
     this.apiKey = config.get<string>('PIXABAY_API_KEY');
@@ -297,6 +299,22 @@ export class PixabayMediaService {
   private async fetchPixabay<T>(endpoint: string, parameters: Record<string, string>): Promise<T[]> {
     const apiKey = this.apiKey;
     if (!apiKey) throw new ServiceUnavailableException('Pixabay media is not configured on the server');
+    const key = `${endpoint}:${JSON.stringify(parameters)}`;
+    const existing = this.inFlightSearches.get(key) as Promise<T[]> | undefined;
+    if (existing) return existing;
+    if (this.providerRetryAfterUntil > Date.now()) {
+      throw new HttpException('Pixabay search is temporarily rate limited', HttpStatus.TOO_MANY_REQUESTS);
+    }
+    const task = this.fetchPixabayOnce<T>(apiKey, endpoint, parameters);
+    this.inFlightSearches.set(key, task);
+    try {
+      return await task;
+    } finally {
+      if (this.inFlightSearches.get(key) === task) this.inFlightSearches.delete(key);
+    }
+  }
+
+  private async fetchPixabayOnce<T>(apiKey: string, endpoint: string, parameters: Record<string, string>): Promise<T[]> {
     const now = Date.now();
     while (this.providerRequests.length > 0 && this.providerRequests[0] <= now - 60_000) {
       this.providerRequests.shift();
@@ -313,6 +331,12 @@ export class PixabayMediaService {
       response = await fetch(url.toString(), { signal: AbortSignal.timeout(10_000) });
     } catch {
       throw new ServiceUnavailableException('Pixabay media could not be reached');
+    }
+    if (response.status === HttpStatus.TOO_MANY_REQUESTS) {
+      const retryAfter = response.headers.get('retry-after');
+      const seconds = retryAfter ? Number(retryAfter) : 60;
+      this.providerRetryAfterUntil = Date.now() + (Number.isFinite(seconds) ? Math.max(1, seconds) : 60) * 1000;
+      throw new HttpException('Pixabay search is temporarily rate limited', HttpStatus.TOO_MANY_REQUESTS);
     }
     if (!response.ok) throw new ServiceUnavailableException('Pixabay media search failed');
     const payload = await response.json() as SearchResponse<T>;

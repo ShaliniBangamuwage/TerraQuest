@@ -7,9 +7,13 @@ import { store } from './src/app/store';
 import { DatabaseProvider } from './src/app/providers/DatabaseProvider';
 import AppNavigator from './src/navigation/AppNavigator';
 import { ThemeProvider } from './src/theme/ThemeProvider';
+import { loadAsync } from 'expo-font';
 
 export default function App() {
   useEffect(() => {
+    void loadAsync({
+      Feather: require('@expo/vector-icons/build/vendor/react-native-vector-icons/Fonts/Feather.ttf'),
+    }).catch(() => undefined);
     if (Platform.OS !== 'web' || typeof document === 'undefined') return undefined;
     const fonts = document.createElement('link');
     fonts.rel = 'stylesheet';

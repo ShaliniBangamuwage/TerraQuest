@@ -85,6 +85,10 @@ export type ReelHistoryResponse = {
 };
 const OFFLINE_QUEUE_PREFIX = 'terraquest.reels.offline-events.v1.';
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const VALID_EVENTS = new Set<ReelInteractionKind>([
+  'IMPRESSION','WATCH_PROGRESS','WATCH_COMPLETE','REPLAY','LIKE','UNLIKE','SAVE','UNSAVE','SHARE',
+  'QUICK_SKIP','NOT_INTERESTED','COUNTRY_SEARCH','COUNTRY_DETAIL','FAVOURITE_COUNTRY','ATLAS_REGION',
+]);
 
 export function createReelIdempotencyKey(): string {
   const randomPart = () => Math.floor(Math.random() * 0x100000000).toString(16).padStart(8, '0');
@@ -92,11 +96,40 @@ export function createReelIdempotencyKey(): string {
 }
 
 export function normalizeQueuedReelEventKeys(events: ReelEvent[]): ReelEvent[] {
-  return events.map(event => (
-    typeof event.idempotencyKey === 'string' && UUID_PATTERN.test(event.idempotencyKey)
-      ? event
-      : { ...event, idempotencyKey: createReelIdempotencyKey() }
-  ));
+  const seen = new Set<string>();
+  return events.flatMap(event => {
+    if (!event || !VALID_EVENTS.has(event.event)) return [];
+    const providerId = typeof event.providerId === 'string' && /^\d{1,20}$/.test(event.providerId)
+      ? event.providerId
+      : undefined;
+    const countryCode = typeof event.countryCode === 'string' && /^[A-Z]{3}$/.test(event.countryCode)
+      ? event.countryCode
+      : undefined;
+    const feedSessionId = typeof event.feedSessionId === 'string' && UUID_PATTERN.test(event.feedSessionId)
+      ? event.feedSessionId
+      : undefined;
+    const idempotencyKey = typeof event.idempotencyKey === 'string' && UUID_PATTERN.test(event.idempotencyKey)
+      ? event.idempotencyKey
+      : createReelIdempotencyKey();
+    if (seen.has(idempotencyKey)) return [];
+    seen.add(idempotencyKey);
+    if (
+      idempotencyKey === event.idempotencyKey &&
+      (providerId || !event.providerId) &&
+      (countryCode || !event.countryCode) &&
+      (feedSessionId || !event.feedSessionId)
+    ) {
+      return [event];
+    }
+    const cleaned: ReelEvent = { ...event, idempotencyKey };
+    if (providerId) cleaned.providerId = providerId;
+    else delete cleaned.providerId;
+    if (countryCode) cleaned.countryCode = countryCode;
+    else delete cleaned.countryCode;
+    if (feedSessionId) cleaned.feedSessionId = feedSessionId;
+    else delete cleaned.feedSessionId;
+    return [cleaned];
+  });
 }
 
 export async function trackTravelInterest(

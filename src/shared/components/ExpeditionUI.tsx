@@ -142,13 +142,15 @@ export function DestinationImage({
   const photo = destinationPhotos[country.cca3];
   const [pixabayPhoto, setPixabayPhoto] = useState<PixabayPhoto | null>(null);
   const [failedPhoto, setFailedPhoto] = useState<{ countryCode: string; uri: string } | null>(null);
+  const [photoRequested, setPhotoRequested] = useState(false);
   useEffect(() => {
+    if (!photoRequested) return;
     let active = true;
     void getPixabayPhotos(`${country.name.common} ${country.region ?? ''} travel landmark`, 4)
       .then(items => { if (active) setPixabayPhoto(items[0] ?? null); })
       .catch(() => { if (active) setPixabayPhoto(null); });
     return () => { active = false; };
-  }, [country.cca3, country.name.common, country.region]);
+  }, [country.cca3, country.name.common, country.region, photoRequested]);
   const photoFailed = failedPhoto?.countryCode === country.cca3 && failedPhoto.uri === photo;
   const image = pixabayPhoto?.url ?? (!photoFailed && photo ? photo : country.flags?.png ?? photo);
   return image ? (
@@ -157,6 +159,7 @@ export function DestinationImage({
         source={{ uri: image }}
         style={style}
         resizeMode="cover"
+        onLayout={() => setPhotoRequested(true)}
         onError={() => {
           if (pixabayPhoto) setPixabayPhoto(null);
           else if (!photoFailed && photo && country.flags?.png) {
@@ -183,18 +186,20 @@ export function PixabayPhotoImage({
   const { colors, radii } = useTheme();
   const [photo, setPhoto] = useState<PixabayPhoto | null>(null);
   const [failedId, setFailedId] = useState<number | null>(null);
+  const [photoRequested, setPhotoRequested] = useState(false);
 
   useEffect(() => {
+    if (!photoRequested) return;
     let active = true;
     void getPixabayPhotos(query, 4)
       .then(items => { if (active) setPhoto(items[0] ?? null); })
       .catch(() => { if (active) setPhoto(null); });
     return () => { active = false; };
-  }, [query]);
+  }, [query, photoRequested]);
 
   return photo && failedId !== photo.id ? (
     <>
-      <Image source={{ uri: photo.url }} style={style} resizeMode="cover" onError={() => setFailedId(photo.id)} />
+      <Image source={{ uri: photo.url }} style={style} resizeMode="cover" onLayout={() => setPhotoRequested(true)} onError={() => setFailedId(photo.id)} />
       <View pointerEvents="none" style={{ position: 'absolute', right: 8, bottom: 8, borderRadius: radii[8], backgroundColor: 'rgba(7,12,10,0.7)', paddingHorizontal: 7, paddingVertical: 4 }}>
         <Text numberOfLines={1} style={{ color: '#FFFFFF', fontSize: 9 }}>Photo: {photo.creator} · Pixabay</Text>
       </View>

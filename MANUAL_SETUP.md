@@ -171,6 +171,22 @@ npx prisma migrate status
 
 Database migration commands contact the configured database. Do not run them against a production or Neon database unless you intend to apply the checked-in migrations and have confirmed the target.
 
+## 10. Runtime credential status
+
+The following provider credentials remain required for their live features:
+
+- `FREESOUND_API_KEY`: required only for licensed CC0 soundtrack discovery. The original Pixabay reel video audio remains available without this key.
+- `GOOGLE_OAUTH_CLIENT_ID`: required for Google Sign-In and service linking.
+- `GOOGLE_OAUTH_CLIENT_SECRET`: required with the OAuth client ID.
+- `GOOGLE_OAUTH_REDIRECT_URI`: use `http://localhost:3000/api/google/oauth/callback` locally.
+- `GOOGLE_AUTH_WEB_ORIGIN`: use the exact Expo Web origin, for example `http://localhost:8081`.
+- `GOOGLE_TOKEN_ENCRYPTION_KEY`: generate with `openssl rand -hex 32`.
+- `GOOGLE_TRANSLATE_API_KEY`: required for live text translation.
+- `GOOGLE_PLACES_API_KEY`: required for Live Radar provider results.
+- `GOOGLE_ROUTES_API_KEY`: required for walking and driving route estimates.
+
+Until these values are configured, TerraQuest must report the provider as unavailable rather than claim success.
+
 ## 9. Final physical-device and account verification checklist
 
 Complete these checks after the credentials above are configured. All items marked required are unavailable until your account, provider credentials or physical Android device are available.

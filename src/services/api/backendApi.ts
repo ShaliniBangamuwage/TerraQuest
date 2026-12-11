@@ -24,6 +24,7 @@ export const API_BASE_URL = (
 ).replace(/\/$/, '');
 const WEB_SIGNOUT_MARKER = 'terraquest.auth.signed-out';
 const CACHED_USER_KEY = 'terraquest.auth.cached-user.v1';
+let refreshPromise: Promise<TokenResponse | null> | null = null;
 
 export class ApiResponseError extends Error {
   constructor(message: string, readonly status: number) {
@@ -172,7 +173,12 @@ export async function loginWithGoogle(): Promise<ApiUser | null> {
 }
 
 async function refreshSession(): Promise<TokenResponse | null> {
-  return tokenRequest('/auth/refresh', {});
+  if (!refreshPromise) {
+    refreshPromise = tokenRequest('/auth/refresh', {}).finally(() => {
+      refreshPromise = null;
+    });
+  }
+  return refreshPromise;
 }
 
 export async function restoreBackendSession(): Promise<ApiUser | null> {

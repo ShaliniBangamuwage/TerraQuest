@@ -35,6 +35,7 @@ const watchEvents = new Set<ReelInteractionType>([
   ReelInteractionType.WATCH_COMPLETE,
   ReelInteractionType.REPLAY,
 ]);
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 type FeedReason = 'personalized' | 'related' | 'discovery' | 'exploration';
 type FeedSeed = {
@@ -329,9 +330,11 @@ export class ReelsService {
   }
 
   async recordEvents(userId: string, events: ReelInteractionDto[]) {
+    const validEvents = this.normalizeEvents(events);
+    if (!validEvents.length) return { accepted: 0, received: events.length };
     let recorded = 0;
-    for (let offset = 0; offset < events.length; offset += INTERACTION_TRANSACTION_BATCH_SIZE) {
-      const batch = events.slice(offset, offset + INTERACTION_TRANSACTION_BATCH_SIZE);
+    for (let offset = 0; offset < validEvents.length; offset += INTERACTION_TRANSACTION_BATCH_SIZE) {
+      const batch = validEvents.slice(offset, offset + INTERACTION_TRANSACTION_BATCH_SIZE);
       try {
         recorded += await this.prisma.$transaction(
           tx => this.recordEventBatch(tx, userId, batch),
@@ -347,6 +350,42 @@ export class ReelsService {
     return { accepted: recorded, received: events.length };
   }
 
+  private normalizeEvents(events: ReelInteractionDto[]): ReelInteractionDto[] {
+    const seen = new Set<string>();
+    const normalized: ReelInteractionDto[] = [];
+    for (const event of events) {
+      if (!event || !Object.values(ReelInteractionType).includes(event.event)) continue;
+      const idempotencyKey = typeof event.idempotencyKey === 'string' && UUID_PATTERN.test(event.idempotencyKey)
+        ? event.idempotencyKey
+        : randomUUID();
+      if (seen.has(idempotencyKey)) continue;
+      seen.add(idempotencyKey);
+      const providerId = typeof event.providerId === 'string' && /^\d{1,20}$/.test(event.providerId)
+        ? event.providerId
+        : undefined;
+      const countryCode = typeof event.countryCode === 'string' && /^[A-Z]{3}$/.test(event.countryCode)
+        ? event.countryCode
+        : undefined;
+      const feedSessionId = typeof event.feedSessionId === 'string' && UUID_PATTERN.test(event.feedSessionId)
+        ? event.feedSessionId
+        : undefined;
+      normalized.push({
+        ...event,
+        idempotencyKey,
+        providerId,
+        countryCode,
+        feedSessionId,
+        watchDurationMs: typeof event.watchDurationMs === 'number'
+          ? Math.max(0, Math.min(120_000, Math.round(event.watchDurationMs)))
+          : undefined,
+        completionPercentage: typeof event.completionPercentage === 'number'
+          ? Math.max(0, Math.min(100, event.completionPercentage))
+          : undefined,
+      });
+    }
+    return normalized;
+  }
+
   private async recordEventBatch(
     tx: Prisma.TransactionClient,
     userId: string,
@@ -355,18 +394,18 @@ export class ReelsService {
     let recorded = 0;
     for (const event of events) {
         const needsReel = !contextOnlyEvents.has(event.event);
-        if (needsReel && !event.providerId) throw new BadRequestException('This interaction requires a reel ID');
+        if (needsReel && !event.providerId) continue;
 
         const reel = event.providerId
           ? await tx.reel.findUnique({ where: { providerId: event.providerId } })
           : null;
-        if (event.providerId && !reel) throw new NotFoundException('The reel is no longer available');
+        if (event.providerId && !reel) continue;
         if (event.feedSessionId) {
           const feedSession = await tx.feedSession.findFirst({
             where: { id: event.feedSessionId, userId },
             select: { id: true },
           });
-          if (!feedSession) throw new NotFoundException('Feed session is unavailable');
+          if (!feedSession) continue;
         }
         const existing = await tx.reelInteraction.findUnique({
           where: { userId_idempotencyKey: { userId, idempotencyKey: event.idempotencyKey } },

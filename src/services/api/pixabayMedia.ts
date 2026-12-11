@@ -3,6 +3,10 @@ import { API_BASE_URL } from './backendApi';
 
 const CACHE_DURATION = 24 * 60 * 60 * 1000;
 const CACHE_PREFIX = 'terraquest.pixabay.v1.';
+const activePhotoRequests = new Map<string, Promise<PixabayPhoto[]>>();
+const photoRequestCooldown = new Map<string, number>();
+const MAX_ACTIVE_PHOTO_REQUESTS = 3;
+let activePhotoRequestCount = 0;
 
 export type PixabayPhoto = {
   id: number;
@@ -129,7 +133,33 @@ async function fetchMedia<T>(
 }
 
 export function getPixabayPhotos(query: string, perPage = 6): Promise<PixabayPhoto[]> {
-  return fetchMedia('photos', query, perPage, isPhotoList);
+  const key = `${query.toLowerCase().trim()}:${perPage}`;
+  const cooldownUntil = photoRequestCooldown.get(key) ?? 0;
+  if (cooldownUntil > Date.now()) return Promise.resolve([]);
+  const existing = activePhotoRequests.get(key);
+  if (existing) return existing;
+  const task = (async () => {
+    while (activePhotoRequestCount >= MAX_ACTIVE_PHOTO_REQUESTS) {
+      await new Promise(resolve => setTimeout(resolve, 250));
+    }
+    activePhotoRequestCount += 1;
+    try {
+      return await fetchMedia('photos', query, perPage, isPhotoList);
+    } catch (error) {
+      if (error instanceof Error && /429|rate|temporarily/.test(error.message)) {
+        photoRequestCooldown.set(key, Date.now() + 60_000);
+      }
+      throw error;
+    } finally {
+      activePhotoRequestCount = Math.max(0, activePhotoRequestCount - 1);
+    }
+  })();
+  activePhotoRequests.set(key, task);
+  void task.then(
+    () => { if (activePhotoRequests.get(key) === task) activePhotoRequests.delete(key); },
+    () => { if (activePhotoRequests.get(key) === task) activePhotoRequests.delete(key); },
+  );
+  return task;
 }
 
 export function getPixabayReels(
