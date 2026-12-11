@@ -93,6 +93,7 @@ See [MANUAL_SETUP.md](./MANUAL_SETUP.md) for credential, OAuth, billing, and dev
 - Online TerraMind conversation history and Groq tool-calling when configured; clearly labelled local fallback otherwise
 - Four-tab Explore / TerraReels / Atlas / Profile navigation with a persistent floating TerraMind assistant and country/reel context
 - Pixabay-backed, attributed destination photography and portrait travel videos; server-side 24-hour search caching and hosted image assets
+- TerraReels preloads one upcoming video, deduplicates items across feed refreshes/pages, shows playback recovery states, and can stream optional Freesound CC0 sound previews when `FREESOUND_API_KEY` is configured
 - Foreground Live Radar with Expo Location, reverse geocoding, Google Places/Routes adapters and Google Maps links; offline bookmarks retain only permitted Google Place IDs, not provider place details
 - Offline trip planning, destination packs, reconnect mutation queues and an offline travel wallet with CSV export and cached daily currency reference rates
 - Travel translator with optional Google Cloud Translation, text-to-speech and offline essential phrases
@@ -159,6 +160,8 @@ Camera OCR requires a native development build and an OCR SDK; it is not claimed
 Expo Web and native builds load the country catalogue through `GET /api/countries` and profiles through `GET /api/countries/:code`. The backend adapts REST Countries v5 responses to TerraQuest's country model, keeping its API key server-side. Both platforms use the existing country cache for offline access. The public REST Countries demo key returns only a sample record; a personal key is required for the complete catalogue.
 
 Pixabay media is fetched only by the backend. `GET /api/media/photos?query=...` returns attributed metadata and local asset URLs; the first asset request downloads the image to the backend cache before serving it. Search results and image responses are cached for 24 hours. `GET /api/media/reels` returns portrait videos that play from Pixabay's permitted video URLs, with thumbnails hosted by the backend. The UI displays creator and Pixabay attribution. No Pixabay key is sent to Expo clients.
+
+Optional TerraReels soundtracks use `GET /api/media/soundtracks?query=...`, backed by Freesound's token API. The backend accepts only Creative Commons Zero (CC0) results and keeps `FREESOUND_API_KEY` server-side. Preview audio streams from Freesound and is not cached or available offline. See [MANUAL_SETUP.md](./MANUAL_SETUP.md#5-optional-cc0-reel-soundtracks) for setup.
 
 ## Validation and live-service limits
 

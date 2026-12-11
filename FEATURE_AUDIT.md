@@ -194,7 +194,9 @@ Status means:
 | Country and destination information | PARTIAL | Reel metadata has country/category tags, but not every video is mapped to a verified country/destination. |
 | Explore Country action | IMPLEMENTED BUT UNVERIFIED | Unmapped reels now open CountryExplorer and this fallback was exercised in Expo Web; the mapped-country detail path was not retested. |
 | Ask TerraMind action | IMPLEMENTED BUT UNVERIFIED | Reel-context assistant action exists; contextual AI response is unverified. |
-| Loading and retry states | IMPLEMENTED BUT UNVERIFIED | Feed error/loading branches exist; provider-failure retry behavior was not induced. |
+| Loading and retry states | IMPLEMENTED BUT UNVERIFIED | Active video loading indicators and an unavailable-video skip action now accompany the existing feed retry; provider-failure behavior was not induced. |
+| Adjacent video preload | IMPLEMENTED BUT UNVERIFIED | The focused feed creates one muted, paused next-item player with a short buffer; transition smoothness remains to be checked on devices. |
+| Optional licensed soundtrack | IMPLEMENTED BUT UNVERIFIED | Freesound search is server-side and filters to CC0; streaming playback needs `FREESOUND_API_KEY` and audible device/browser verification. No audio is cached offline. |
 
 ## 10. TerraReels Recommendation Algorithm
 
@@ -206,7 +208,7 @@ Status means:
 | Infinite pagination | IMPLEMENTED BUT UNVERIFIED | Cursor/feed pagination and list-end loading exist; long-session exhaustion behavior was not retested. |
 | Automatic loading of additional reels | IMPLEMENTED BUT UNVERIFIED | Screen pagination hook exists; automatic retrieval of a second live page was not confirmed. |
 | Feed refresh | COMPLETE | The running Expo Web screen refreshed to live Pixabay video; when Neon failed, fresh-provider fallback remained available. |
-| Duplicate prevention | IMPLEMENTED BUT UNVERIFIED | Provider IDs, URL/session exclusion and server-side history are handled in feed code; duplicate-free multi-page behavior was not tested. |
+| Duplicate prevention | IMPLEMENTED BUT UNVERIFIED | Provider IDs and URLs are excluded across pages and feed refreshes on the client; a focused unit test covers identity/URL duplicates. Server-side recommendation history remains database-dependent. |
 | Avoid recently watched reels | IMPLEMENTED BUT UNVERIFIED | Recent-view exclusion is implemented in `backend/src/reels/reels.service.ts`; DB-dependent behavior is blocked. |
 | Impression tracking | IMPLEMENTED BUT UNVERIFIED | Interaction batches support impressions; prior one-event acceptance does not isolate impression persistence. |
 | Watch duration tracking | IMPLEMENTED BUT UNVERIFIED | Watch events carry duration; persisted duration aggregation was not queried. |

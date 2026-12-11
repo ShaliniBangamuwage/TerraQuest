@@ -113,19 +113,37 @@ Only `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `GOOGLE_OAUTH_REDIR
 
 **Verify:** sign in to TerraQuest, open **Profile → Google integrations**, and connect one service at a time. The consent callback returns to the fixed API URL; return to the app and refresh connection status. Calendar is read-only and loads up to 50 events over the next 90 days. Drive backup/restore is user-confirmed; restore requires the backup file ID and adds copies. Gmail is an optional, one-time preview of up to 10 matching message headers/snippets; it does not import or store bookings. Unlink and re-link to verify token revocation/status. Do not enable Gmail unless you want to grant read-only mailbox access. Calendar `.ics` and external flight/hotel links do not require Google OAuth.
 
-## 5. Licensed offline maps
+## 5. Optional CC0 reel soundtracks
+
+**Optional and free; no billing account, OAuth, or redirect URI is required.** TerraReels searches Freesound and filters results to Creative Commons Zero (CC0) only. The API key stays on the backend. Audio previews are streamed, not downloaded or cached, and are unavailable offline. Expo Audio is included in Expo Go; the app disables microphone and background-audio permissions.
+
+1. Create/sign in to a Freesound account and open [Freesound API credentials](https://freesound.org/apiv2/apply).
+2. Request a token-based API credential for this application. Use the **Client secret/API key** value; do not create an OAuth client.
+3. Add that value as `FREESOUND_API_KEY` in `backend\.env`. Never put it in `.env`, an `EXPO_PUBLIC_` variable, source code, or a request from the Expo client.
+4. Restart the backend. Verify the provider-backed route without placing the key in the command:
+
+   ```powershell
+   Invoke-RestMethod -Uri 'http://localhost:3000/api/media/soundtracks?query=travel%20ambient'
+   ```
+
+   A successful response is an array containing only validated CC0 results with HTTPS Freesound preview/source links. An empty array means the provider returned no matching CC0 items; a service error means the key or provider is unavailable.
+5. In TerraReels, choose the music-note action on a reel and select **Use this sound**. Confirm that the CC0 attribution label is shown and that audio plays on a device with media volume enabled. Browser/device audio output has not been certified by a backend response alone.
+
+Freesound's token endpoint requires a Freesound account and API key but not a paid plan. There are no Google scopes or redirect URLs. TerraQuest does not persist audio files; offline audio playback is not supported.
+
+## 6. Licensed offline maps
 
 **Blocked pending a tile-provider license/plan and user choice. No Google Maps tiles are downloaded, and TerraQuest does not currently ship a MapLibre offline-tile implementation.**
 
 Choose a provider whose written terms permit offline tile downloads and storage, review its attribution, region/download limits, expiry, and commercial-use terms, and provide its tile endpoint/style/credentials only after selecting that provider. MapLibre Native requires a custom Expo development build and will not run in Expo Go. Do not use Google's map tiles or public OpenStreetMap tile servers as an offline-download source. Provider selection and terms must be confirmed before this integration can be completed safely.
 
-## 6. Free services that need no credentials
+## 7. Free services that need no credentials
 
 - **Frankfurter reference currency rates:** no key or billing account; rates are central-bank reference observations, not real-time trading rates. TerraQuest caches successful dated results per account for offline use. See [Frankfurter](https://frankfurter.dev/).
 - **Open-Meteo weather:** no API key for the current weather lookup. Results are not represented as current while offline.
 - **Google Maps deep links, Google Flights/Hotels links, and Calendar template/ICS export:** no API credentials; these open an external app or website.
 
-## 7. Final local verification commands
+## 8. Final local verification commands
 
 Run after configuration, from the repository root:
 

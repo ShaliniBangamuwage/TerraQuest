@@ -9,15 +9,19 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   AppState,
+  Linking,
+  Modal,
   PanResponder,
   Platform,
   Pressable,
+  ScrollView,
   Share,
   Text,
   View,
   useWindowDimensions,
 } from 'react-native';
 import { VideoView, useVideoPlayer } from 'expo-video';
+import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
 import type { AppTabParamList, RootStackParamList } from '../../navigation/types';
 import { useAppSelector } from '../../app/hooks';
 import {
@@ -29,7 +33,9 @@ import {
   type PersonalizedReel,
   type ReelEvent,
 } from '../../services/api/reels';
+import { searchLicensedSoundtracks, type LicensedSoundtrack } from '../../services/api/licensedAudio';
 import { getPixabayReels, type PixabayReel } from '../../services/api/pixabayMedia';
+import { takeUnseenReels } from './reelFeedUtils';
 import { useTheme } from '../../theme/ThemeProvider';
 import { useTerraMindAssistant } from '../terraMind/TerraMindAssistantContext';
 import { BrandHeader } from '../../shared/components/ExpeditionUI';
@@ -80,50 +86,88 @@ function ReelVideo({
   reel,
   muted,
   paused,
+  active,
+  preloadOnly = false,
   onPlayback,
   onWatchProgress,
   onComplete,
   onReplay,
+  onLoadingChange,
+  onPlaybackError,
 }: {
   reel: PersonalizedReel;
   muted: boolean;
   paused: boolean;
+  active: boolean;
+  preloadOnly?: boolean;
   onPlayback: (value: PlaybackUpdate) => void;
   onWatchProgress: (watchedMs: number, percentage: number) => void;
   onComplete: (watchedMs: number, percentage: number) => void;
   onReplay: () => void;
+  onLoadingChange: (loading: boolean) => void;
+  onPlaybackError: () => void;
 }) {
   const player = useVideoPlayer(reel.videoUrl, videoPlayer => {
     videoPlayer.loop = true;
-    videoPlayer.muted = muted;
-    videoPlayer.play();
+    videoPlayer.muted = preloadOnly || muted;
+    videoPlayer.bufferOptions = {
+      preferredForwardBufferDuration: preloadOnly ? 2 : 8,
+      minBufferForPlayback: preloadOnly ? 1 : 2,
+      waitsToMinimizeStalling: true,
+    };
+    if (active && !paused) videoPlayer.play();
+    else videoPlayer.pause();
   });
-  const callbacks = useRef({ onPlayback, onWatchProgress, onComplete, onReplay });
+  const callbacks = useRef({
+    onPlayback,
+    onWatchProgress,
+    onComplete,
+    onReplay,
+    onLoadingChange,
+    onPlaybackError,
+  });
 
   useEffect(() => {
-    callbacks.current = { onPlayback, onWatchProgress, onComplete, onReplay };
-  }, [onComplete, onPlayback, onReplay, onWatchProgress]);
+    callbacks.current = {
+      onPlayback,
+      onWatchProgress,
+      onComplete,
+      onReplay,
+      onLoadingChange,
+      onPlaybackError,
+    };
+  }, [onComplete, onLoadingChange, onPlayback, onPlaybackError, onReplay, onWatchProgress]);
 
   useEffect(() => {
     // expo-video exposes mute as a mutable player property.
     // eslint-disable-next-line react-hooks/immutability
-    player.muted = muted;
-  }, [muted, player]);
+    player.muted = preloadOnly || muted;
+  }, [muted, player, preloadOnly]);
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', state => {
       if (state !== 'active') player.pause();
-      else if (!paused) player.play();
+      else if (active && !paused) player.play();
     });
-    if (paused || AppState.currentState !== 'active') player.pause();
+    if (!active || paused || AppState.currentState !== 'active') player.pause();
     else player.play();
     return () => {
       subscription.remove();
       player.pause();
     };
-  }, [player, paused]);
+  }, [active, player, paused]);
 
   useEffect(() => {
+    const subscription = player.addListener('statusChange', ({ status }) => {
+      if (!active) return;
+      callbacks.current.onLoadingChange(status === 'loading');
+      if (status === 'error') callbacks.current.onPlaybackError();
+    });
+    return () => subscription.remove();
+  }, [active, player]);
+
+  useEffect(() => {
+    if (!active) return;
     let previousTime = player.currentTime;
     let watchedMs = 0;
     let lastReportedMs = 0;
@@ -150,16 +194,62 @@ function ReelVideo({
       }
     }, 500);
     return () => clearInterval(interval);
-  }, [player]);
+  }, [active, player]);
 
   return (
     <VideoView
       player={player as NonNullable<React.ComponentProps<typeof VideoView>['player']>}
-      style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}
+      pointerEvents="none"
+      style={preloadOnly
+        ? { position: 'absolute', top: 0, left: 0, width: 1, height: 1, opacity: 0 }
+        : { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}
       contentFit="cover"
       nativeControls={false}
     />
   );
+}
+
+function ReelSoundtrack({
+  soundtrack,
+  active,
+  onPlaybackError,
+}: {
+  soundtrack: LicensedSoundtrack;
+  active: boolean;
+  onPlaybackError: () => void;
+}) {
+  const player = useAudioPlayer(soundtrack.previewUrl, { updateInterval: 500 });
+  const status = useAudioPlayerStatus(player);
+  const errorCallback = useRef(onPlaybackError);
+
+  useEffect(() => { errorCallback.current = onPlaybackError; }, [onPlaybackError]);
+
+  useEffect(() => {
+    // expo-audio exposes loop and volume as mutable player properties.
+    // eslint-disable-next-line react-hooks/immutability
+    player.loop = true;
+    // eslint-disable-next-line react-hooks/immutability
+    player.volume = 0.45;
+  }, [player]);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'active' && active) player.play();
+      else player.pause();
+    });
+    if (active && AppState.currentState === 'active') player.play();
+    else player.pause();
+    return () => {
+      subscription.remove();
+      player.pause();
+    };
+  }, [active, player]);
+
+  useEffect(() => {
+    if (status.error) errorCallback.current();
+  }, [status.error]);
+
+  return null;
 }
 
 export function TerraReelsScreen({ navigation }: Props) {
@@ -177,6 +267,17 @@ export function TerraReelsScreen({ navigation }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [muted, setMuted] = useState(true);
   const [paused, setPaused] = useState(false);
+  const [soundtrackSelection, setSoundtrackSelection] = useState<{
+    providerId: string;
+    soundtrack: LicensedSoundtrack;
+  } | null>(null);
+  const [soundtrackMuted, setSoundtrackMuted] = useState(false);
+  const [soundtrackModalVisible, setSoundtrackModalVisible] = useState(false);
+  const [soundtrackResults, setSoundtrackResults] = useState<LicensedSoundtrack[]>([]);
+  const [soundtrackLoading, setSoundtrackLoading] = useState(false);
+  const [soundtrackError, setSoundtrackError] = useState<string | null>(null);
+  const [playbackLoading, setPlaybackLoading] = useState(true);
+  const [playbackErrorProviderId, setPlaybackErrorProviderId] = useState<string | null>(null);
   const [online, setOnline] = useState(true);
   const [progress, setProgress] = useState(0);
   const [liked, setLiked] = useState<string[]>([]);
@@ -185,6 +286,11 @@ export function TerraReelsScreen({ navigation }: Props) {
   const [cursor, setCursor] = useState<string | null>(null);
   const [personalized, setPersonalized] = useState(true);
   const reel = reels[index];
+  const nextReel = reels[index + 1];
+  const soundtrack = soundtrackSelection?.providerId === reel?.providerId
+    ? soundtrackSelection?.soundtrack ?? null
+    : null;
+  const playbackError = playbackErrorProviderId === reel?.providerId;
   const likedRef = useRef(liked);
   const savedRef = useRef(saved);
   const onlineRef = useRef(online);
@@ -196,11 +302,29 @@ export function TerraReelsScreen({ navigation }: Props) {
   const lastWheelAt = useRef(0);
   const currentReelRef = useRef<PersonalizedReel | undefined>(reel);
   const fallbackRotationRef = useRef(0);
+  const loadingMoreRef = useRef(false);
+  const advanceAfterAppendRef = useRef(false);
+  const reelsRef = useRef(reels);
+  const seenProviderIdsRef = useRef(new Set<string>());
+  const seenVideoUrlsRef = useRef(new Set<string>());
 
   useEffect(() => { likedRef.current = liked; }, [liked]);
   useEffect(() => { savedRef.current = saved; }, [saved]);
   useEffect(() => { onlineRef.current = online; }, [online]);
   useEffect(() => { currentReelRef.current = reel; }, [reel]);
+  useEffect(() => { reelsRef.current = reels; }, [reels]);
+  useEffect(() => {
+    seenProviderIdsRef.current.clear();
+    seenVideoUrlsRef.current.clear();
+  }, [userId]);
+
+  const navigateToReel = useCallback((nextIndex: number | ((current: number) => number)) => {
+    setSoundtrackSelection(null);
+    setPlaybackErrorProviderId(null);
+    setPlaybackLoading(true);
+    setProgress(0);
+    setIndex(nextIndex);
+  }, []);
 
   const makeEvent = useCallback((
     event: ReelEvent['event'],
@@ -225,7 +349,10 @@ export function TerraReelsScreen({ navigation }: Props) {
     if (!events.length || !personalized) return;
     try {
       const result = await recordOrQueueReelEvents(userId, events, !onlineRef.current);
-      if (result.connectionLost) setOnline(false);
+      if (result.connectionLost) {
+        setSoundtrackSelection(null);
+        setOnline(false);
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Reel activity could not be synchronized.');
     }
@@ -249,80 +376,115 @@ export function TerraReelsScreen({ navigation }: Props) {
   }, []);
 
   const appendFeed = useCallback((items: PersonalizedReel[]) => {
-    setReels(current => {
-      const knownIds = new Set(current.map(item => item.providerId));
-      const knownUrls = new Set(current.map(item => item.videoUrl));
-      const unique = items.filter(item => {
-        if (knownIds.has(item.providerId) || knownUrls.has(item.videoUrl)) return false;
-        knownIds.add(item.providerId);
-        knownUrls.add(item.videoUrl);
-        return true;
-      });
-      const next = [...current, ...unique];
-      void AsyncStorage.setItem(feedCacheKey, JSON.stringify(next))
-        .catch(() => setError('Reel metadata could not be cached on this device.'));
-      return next;
-    });
-  }, [feedCacheKey]);
+    const unique = takeUnseenReels(items, seenProviderIdsRef.current, seenVideoUrlsRef.current);
+    if (!unique.length) {
+      advanceAfterAppendRef.current = false;
+      return 0;
+    }
+    const activeWasLast = currentReelRef.current?.providerId ===
+      reelsRef.current[reelsRef.current.length - 1]?.providerId;
+    const next = [...reelsRef.current, ...unique];
+    reelsRef.current = next;
+    setReels(next);
+    const shouldAdvance = advanceAfterAppendRef.current;
+    advanceAfterAppendRef.current = false;
+    if ((playbackError || shouldAdvance) && activeWasLast) {
+      navigateToReel(current => current + 1);
+    }
+    void AsyncStorage.setItem(feedCacheKey, JSON.stringify(next))
+      .catch(() => setError('Reel metadata could not be cached on this device.'));
+    return unique.length;
+  }, [feedCacheKey, navigateToReel, playbackError]);
 
   const loadFirstPage = useCallback(async (refresh = false) => {
     const activeProviderId = currentReelRef.current?.providerId;
+    if (!refresh) {
+      seenProviderIdsRef.current.clear();
+      seenVideoUrlsRef.current.clear();
+      reelsRef.current = [];
+    }
     try {
       const response = refresh ? await refreshPersonalizedReels() : await fetchPersonalizedReels();
+      const unique = takeUnseenReels(
+        response.items,
+        seenProviderIdsRef.current,
+        seenVideoUrlsRef.current,
+      );
+      if (refresh && !unique.length) {
+        setError('No new travel reels were found. Your current feed is unchanged.');
+        return;
+      }
       setPersonalized(true);
       setError(null);
+      setPlaybackErrorProviderId(null);
+      setSoundtrackSelection(null);
       sessionIdRef.current = response.sessionId;
-      setReels(response.items);
-      setIndex(Math.max(0, response.items.findIndex(item => item.providerId === activeProviderId)));
+      reelsRef.current = unique;
+      setReels(unique);
+      navigateToReel(Math.max(0, unique.findIndex(item => item.providerId === activeProviderId)));
       setCursor(response.nextCursor);
       setHasMore(response.hasMore);
       setProgress(0);
-      void AsyncStorage.setItem(feedCacheKey, JSON.stringify(response.items))
+      void AsyncStorage.setItem(feedCacheKey, JSON.stringify(unique))
         .catch(() => setError('Reel metadata could not be cached on this device.'));
     } catch (cause) {
       const fallback = await getFallbackFeed();
+      const unique = takeUnseenReels(
+        fallback,
+        seenProviderIdsRef.current,
+        seenVideoUrlsRef.current,
+      );
+      if (refresh && !unique.length) {
+        setError('Live reel discovery is unavailable and no unseen cached results were found.');
+        return;
+      }
       setPersonalized(false);
       sessionIdRef.current = null;
+      setPlaybackErrorProviderId(null);
+      setSoundtrackSelection(null);
       setError(cause instanceof Error
         ? `Personalized feed unavailable; showing live Pixabay discoveries. ${cause.message}`
         : 'Personalized feed unavailable; showing live Pixabay discoveries.');
-      setReels(fallback);
-      setIndex(Math.max(0, fallback.findIndex(item => item.providerId === activeProviderId)));
+      reelsRef.current = unique;
+      setReels(unique);
+      navigateToReel(Math.max(0, unique.findIndex(item => item.providerId === activeProviderId)));
       setCursor(null);
-      setHasMore(true);
+      setHasMore(unique.length > 0);
       setProgress(0);
-      void AsyncStorage.setItem(feedCacheKey, JSON.stringify(fallback))
+      void AsyncStorage.setItem(feedCacheKey, JSON.stringify(unique))
         .catch(() => setError('Reel metadata could not be cached on this device.'));
     }
-  }, [feedCacheKey, getFallbackFeed]);
+  }, [feedCacheKey, getFallbackFeed, navigateToReel]);
 
   const loadNextPage = useCallback(async () => {
-    if (loadingMore || !online) return;
+    if (loadingMoreRef.current || loadingMore || !online) return;
+    loadingMoreRef.current = true;
     setLoadingMore(true);
     try {
       if (!personalized) {
         const fallback = await getFallbackFeed();
-        appendFeed(fallback);
-        setHasMore(true);
+        const added = appendFeed(fallback);
+        setHasMore(added > 0);
+        if (!added) setError('No new live travel reels are available right now.');
         return;
       }
-      if (!cursor) return;
+      if (!cursor) {
+        advanceAfterAppendRef.current = false;
+        setHasMore(false);
+        return;
+      }
       const response = await fetchPersonalizedReels(cursor);
       if (response.sessionId !== sessionIdRef.current) {
         sessionIdRef.current = response.sessionId;
-        setReels(response.items);
-        setIndex(0);
-        setCursor(response.nextCursor);
-        setHasMore(response.hasMore);
-        setProgress(0);
-        return;
       }
       appendFeed(response.items);
       setCursor(response.nextCursor);
       setHasMore(response.hasMore);
     } catch (cause) {
+      advanceAfterAppendRef.current = false;
       setError(cause instanceof Error ? cause.message : 'More reels could not be loaded.');
     } finally {
+      loadingMoreRef.current = false;
       setLoadingMore(false);
     }
   }, [appendFeed, cursor, getFallbackFeed, loadingMore, online, personalized]);
@@ -359,7 +521,13 @@ export function TerraReelsScreen({ navigation }: Props) {
           try {
             const cached: unknown = JSON.parse(cachedText);
             if (Array.isArray(cached)) {
-              setReels(cached as PersonalizedReel[]);
+              const restored = takeUnseenReels(
+                cached as PersonalizedReel[],
+                seenProviderIdsRef.current,
+                seenVideoUrlsRef.current,
+              );
+              reelsRef.current = restored;
+              setReels(restored);
               setPersonalized(!cached.some(
                 item => typeof item === 'object' && item !== null && 'isClientFallback' in item && item.isClientFallback === true,
               ));
@@ -380,6 +548,7 @@ export function TerraReelsScreen({ navigation }: Props) {
     const subscription = Network.addNetworkStateListener(state => {
       const wasOnline = onlineRef.current;
       const connected = Boolean(state.isConnected && state.isInternetReachable !== false);
+      if (!connected) setSoundtrackSelection(null);
       setOnline(connected);
       if (!wasOnline && connected) {
         void syncQueuedReelEvents(userId)
@@ -428,24 +597,21 @@ export function TerraReelsScreen({ navigation }: Props) {
       Math.abs(gesture.dy) > 24 && Math.abs(gesture.dy) > Math.abs(gesture.dx),
     onPanResponderRelease: (_event, gesture) => {
       if (gesture.dy < -45) {
-        setProgress(0);
-        setIndex(current => Math.min(current + 1, reels.length - 1));
+        navigateToReel(current => Math.max(0, Math.min(current + 1, reels.length - 1)));
       }
       if (gesture.dy > 45) {
-        setProgress(0);
-        setIndex(current => Math.max(current - 1, 0));
+        navigateToReel(current => Math.max(current - 1, 0));
       }
     },
-  }), [reels.length]);
+  }), [navigateToReel, reels.length]);
 
   const handleWheel = useCallback((event: { deltaY: number }) => {
     if (Math.abs(event.deltaY) < 20) return;
     const now = Date.now();
     if (now - lastWheelAt.current < 450) return;
     lastWheelAt.current = now;
-    setProgress(0);
-    setIndex(current => Math.max(0, Math.min(current + (event.deltaY > 0 ? 1 : -1), reels.length - 1)));
-  }, [reels.length]);
+    navigateToReel(current => Math.max(0, Math.min(current + (event.deltaY > 0 ? 1 : -1), reels.length - 1)));
+  }, [navigateToReel, reels.length]);
 
   const wheelHandlers = Platform.OS === 'web' ? { onWheel: handleWheel } : {};
 
@@ -521,17 +687,66 @@ export function TerraReelsScreen({ navigation }: Props) {
     setRefreshing(true);
     setError(null);
     try {
+      if (!personalized) {
+        const fallback = await getFallbackFeed();
+        const added = appendFeed(fallback);
+        setHasMore(added > 0);
+        if (!added) setError('No new live travel reels are available right now.');
+        return;
+      }
       const currentId = currentReelRef.current?.providerId;
       const response = await refreshPersonalizedReels();
+      const unique = takeUnseenReels(
+        response.items,
+        seenProviderIdsRef.current,
+        seenVideoUrlsRef.current,
+      );
+      if (!unique.length) {
+        setError('No new travel reels were found. Your current feed is unchanged.');
+        return;
+      }
       sessionIdRef.current = response.sessionId;
-      setReels(response.items);
-      setIndex(Math.max(0, response.items.findIndex(item => item.providerId === currentId)));
+      setPlaybackErrorProviderId(null);
+      setSoundtrackSelection(null);
+      reelsRef.current = unique;
+      setReels(unique);
+      navigateToReel(Math.max(0, unique.findIndex(item => item.providerId === currentId)));
       setCursor(response.nextCursor);
       setHasMore(response.hasMore);
+      setProgress(0);
+      void AsyncStorage.setItem(feedCacheKey, JSON.stringify(unique))
+        .catch(() => setError('Reel metadata could not be cached on this device.'));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'The travel feed could not be refreshed.');
     } finally {
       setRefreshing(false);
+    }
+  }
+
+  async function openSoundtrackPicker(item: PersonalizedReel) {
+    setSoundtrackModalVisible(true);
+    setSoundtrackResults([]);
+    setSoundtrackError(null);
+    if (!online) {
+      setSoundtrackError('Connect to the internet to search licensed soundtracks.');
+      return;
+    }
+
+    setSoundtrackLoading(true);
+    try {
+      const query = [
+        item.countryName,
+        item.category,
+        ...item.tags.slice(0, 3),
+        'ambient',
+      ].filter(Boolean).join(' ').slice(0, 100);
+      const results = await searchLicensedSoundtracks(query);
+      setSoundtrackResults(results);
+      if (!results.length) setSoundtrackError('No CC0-licensed sounds matched this reel.');
+    } catch {
+      setSoundtrackError('Licensed sound search is unavailable. Check the server setup or try again later.');
+    } finally {
+      setSoundtrackLoading(false);
     }
   }
 
@@ -584,9 +799,15 @@ export function TerraReelsScreen({ navigation }: Props) {
                 <ReelVideo
                   key={reel.providerId}
                   reel={reel}
-                  muted={muted}
-                  paused={paused}
+                  muted={muted || Boolean(soundtrack)}
+                  paused={paused || !focused}
+                  active={focused}
                   onPlayback={update => handlePlayback(update, reel)}
+                  onLoadingChange={setPlaybackLoading}
+                  onPlaybackError={() => {
+                    setPlaybackLoading(false);
+                    setPlaybackErrorProviderId(reel.providerId);
+                  }}
                   onWatchProgress={(watchedMs, completionPercentage) => {
                     if (watchedMs < lastReportedWatch.current + 10_000) return;
                     const delta = Math.min(Math.round(watchedMs - lastReportedWatch.current), 120_000);
@@ -609,6 +830,29 @@ export function TerraReelsScreen({ navigation }: Props) {
                   onReplay={() => void sendEvents([makeEvent('REPLAY', reel)])}
                 />
               ) : null}
+              {online && focused && nextReel ? (
+                <ReelVideo
+                  key={nextReel.providerId}
+                  reel={nextReel}
+                  muted
+                  paused
+                  active={false}
+                  preloadOnly
+                  onPlayback={() => undefined}
+                  onLoadingChange={() => undefined}
+                  onPlaybackError={() => undefined}
+                  onWatchProgress={() => undefined}
+                  onComplete={() => undefined}
+                  onReplay={() => undefined}
+                />
+              ) : null}
+              {soundtrack && online && focused ? (
+                <ReelSoundtrack
+                  soundtrack={soundtrack}
+                  active={!paused && !soundtrackMuted}
+                  onPlaybackError={() => setError('This licensed soundtrack could not be played on this connection.')}
+                />
+              ) : null}
               {!online ? (
                 <View style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, alignItems: 'center', justifyContent: 'center', padding: spacing[24], gap: spacing[12] }}>
                   <Feather name="wifi-off" size={28} color={colors.accent} />
@@ -621,13 +865,43 @@ export function TerraReelsScreen({ navigation }: Props) {
               {online ? (
                 <Pressable accessibilityRole="button" accessibilityLabel={paused ? 'Resume video' : 'Pause video'} onPress={handleTap} style={{ position: 'absolute', top: 56, right: 56, bottom: 126, left: 0 }} />
               ) : null}
+              {online && playbackLoading && !playbackError ? (
+                <View pointerEvents="none" style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, alignItems: 'center', justifyContent: 'center' }}>
+                  <ActivityIndicator size="large" color={colors.accent} />
+                </View>
+              ) : null}
+              {online && playbackError ? (
+                <View style={{ position: 'absolute', top: 0, right: 64, bottom: 0, left: 12, alignItems: 'center', justifyContent: 'center', gap: spacing[12] }}>
+                  <Text style={{ color: '#FFFFFF', textAlign: 'center' }}>This reel is unavailable on the current connection.</Text>
+                  <Pressable accessibilityRole="button" onPress={() => {
+                    if (index < reels.length - 1) navigateToReel(index + 1);
+                    else if (hasMore) void loadNextPage();
+                    else void refreshFeed();
+                  }} style={{ minHeight: 44, paddingHorizontal: spacing[16], borderRadius: radii[14], backgroundColor: colors.accent, justifyContent: 'center' }}>
+                    <Text style={{ color: colors.onAccent, fontWeight: '700' }}>{index < reels.length - 1 ? 'Skip video' : 'Find another reel'}</Text>
+                  </Pressable>
+                </View>
+              ) : null}
               <View pointerEvents="none" style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(5,9,7,0.12)' }} />
               <View style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 3, backgroundColor: 'rgba(255,255,255,0.24)' }}>
                 <View style={{ width: `${Math.min(progress * 100, 100)}%`, height: '100%', backgroundColor: colors.accent }} />
               </View>
-              <Pressable accessibilityRole="button" accessibilityLabel={muted ? 'Unmute video and enable sound' : 'Mute video'} onPress={() => setMuted(value => !value)} style={{ position: 'absolute', top: 14, right: 14, minWidth: 44, height: 40, paddingHorizontal: spacing[8], borderRadius: radii[14], backgroundColor: 'rgba(7,12,10,0.78)', alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: spacing[8] }}>
-                <Feather name={muted ? 'volume-x' : 'volume-2'} size={18} color="#FFFFFF" />
-                <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '700' }}>{muted ? 'Sound off · tap' : 'Sound on'}</Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={soundtrack
+                  ? soundtrackMuted ? 'Unmute licensed soundtrack' : 'Mute licensed soundtrack'
+                  : muted ? 'Unmute video and enable sound' : 'Mute video'}
+                onPress={() => {
+                  if (soundtrack) setSoundtrackMuted(value => !value);
+                  else setMuted(value => !value);
+                }}
+                style={{ position: 'absolute', top: 14, right: 14, minWidth: 44, height: 40, paddingHorizontal: spacing[8], borderRadius: radii[14], backgroundColor: 'rgba(7,12,10,0.78)', alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: spacing[8] }}
+              >
+                <Feather name={(soundtrack ? soundtrackMuted : muted) ? 'volume-x' : 'volume-2'} size={18} color="#FFFFFF" />
+                <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '700' }}>{(soundtrack ? soundtrackMuted : muted) ? 'Sound off · tap' : 'Sound on'}</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel={soundtrack ? 'Change or remove licensed soundtrack' : 'Choose a licensed soundtrack'} onPress={() => void openSoundtrackPicker(reel)} style={{ position: 'absolute', top: 14, right: 132, width: 40, height: 40, borderRadius: radii[14], backgroundColor: soundtrack ? colors.accent : 'rgba(7,12,10,0.78)', alignItems: 'center', justifyContent: 'center' }}>
+                <Feather name="music" size={19} color={soundtrack ? colors.onAccent : '#FFFFFF'} />
               </Pressable>
               <View style={{ position: 'absolute', right: 12, bottom: 92, alignItems: 'center', gap: actionGap }}>
                 <Pressable accessibilityRole="button" accessibilityLabel={isLiked ? 'Unlike reel' : 'Like reel'} onPress={() => toggleLike(reel)} style={[actionButtonBase, { backgroundColor: 'rgba(7,12,10,0.72)' }]}>
@@ -644,8 +918,13 @@ export function TerraReelsScreen({ navigation }: Props) {
                 </Pressable>
                 <Pressable accessibilityRole="button" accessibilityLabel="Not interested in this reel" onPress={() => {
                   void sendEvents([makeEvent('NOT_INTERESTED', reel)]);
-                  if (index < reels.length - 1) setIndex(index + 1);
-                  else if (hasMore) void loadNextPage();
+                  if (index < reels.length - 1) navigateToReel(index + 1);
+                  else if (hasMore) {
+                    advanceAfterAppendRef.current = true;
+                    void loadNextPage();
+                  } else {
+                    void refreshFeed();
+                  }
                 }} style={[actionButtonBase, { backgroundColor: 'rgba(7,12,10,0.72)' }]}>
                   <Feather name="x" size={19} color="#FFFFFF" />
                 </Pressable>
@@ -661,6 +940,11 @@ export function TerraReelsScreen({ navigation }: Props) {
                 <Text style={{ color: '#F1F1E9', fontFamily: typography.mono, fontSize: 9 }}>
                   {paused ? 'PAUSED' : Platform.OS === 'web' ? 'SCROLL OR SWIPE FOR NEXT' : 'SWIPE UP FOR NEXT'} · {reel.durationSeconds}s
                 </Text>
+                {soundtrack ? (
+                  <Text numberOfLines={1} style={{ color: colors.accent, fontSize: 10 }}>
+                    CC0 sound · {soundtrack.name} by {soundtrack.creator}
+                  </Text>
+                ) : null}
               </View>
             </>
           ) : (
@@ -686,6 +970,73 @@ export function TerraReelsScreen({ navigation }: Props) {
           </Text>
         ) : null}
       </View>
+      <Modal
+        visible={soundtrackModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setSoundtrackModalVisible(false)}
+      >
+        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.78)', justifyContent: 'center', padding: spacing[20] }}>
+          <View style={{ maxHeight: '80%', borderRadius: radii[24], backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, padding: spacing[20], gap: spacing[12] }}>
+            <Text style={{ color: colors.accent, fontFamily: typography.mono, fontSize: 10, letterSpacing: 1 }}>CC0 · FREESOUND</Text>
+            <Text style={{ color: colors.text, fontFamily: typography.heading, fontSize: 20, fontWeight: '700' }}>Licensed soundtracks</Text>
+            <Text style={{ color: colors.secondary, lineHeight: 20 }}>
+              Stream a CC0-licensed sound with this reel. Audio is not downloaded or available offline.
+            </Text>
+            {soundtrackLoading ? <ActivityIndicator color={colors.accent} /> : null}
+            {soundtrackError ? <Text accessibilityRole="alert" style={{ color: colors.offline }}>{soundtrackError}</Text> : null}
+            <ScrollView style={{ flexGrow: 0 }}>
+              {soundtrackResults.map(item => (
+                <View key={item.id} style={{ borderTopWidth: 1, borderTopColor: colors.border, paddingVertical: spacing[12], gap: spacing[8] }}>
+                  <Text style={{ color: colors.text, fontWeight: '700' }}>{item.name}</Text>
+                  <Text style={{ color: colors.secondary, fontSize: 12 }}>By {item.creator} · CC0 Public Domain · {item.durationSeconds}s</Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Play ${item.name} by ${item.creator}`}
+                    onPress={() => {
+                      if (reel) setSoundtrackSelection({ providerId: reel.providerId, soundtrack: item });
+                      setSoundtrackMuted(false);
+                      setSoundtrackModalVisible(false);
+                    }}
+                    style={{ minHeight: 44, borderRadius: radii[14], backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center' }}
+                  >
+                    <Text style={{ color: colors.onAccent, fontWeight: '700' }}>Use this sound</Text>
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="link"
+                    onPress={() => {
+                      void Linking.openURL(item.sourceUrl).catch(() => {
+                        setSoundtrackError('The Freesound page could not be opened.');
+                      });
+                    }}
+                  >
+                    <Text style={{ color: colors.accent, fontSize: 11 }}>Open Freesound source and license</Text>
+                  </Pressable>
+                </View>
+              ))}
+            </ScrollView>
+            {soundtrack ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  setSoundtrackSelection(null);
+                  setSoundtrackModalVisible(false);
+                }}
+                style={{ minHeight: 44, borderRadius: radii[14], backgroundColor: colors.elevated, alignItems: 'center', justifyContent: 'center' }}
+              >
+                <Text style={{ color: colors.text, fontWeight: '700' }}>Stop soundtrack</Text>
+              </Pressable>
+            ) : null}
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setSoundtrackModalVisible(false)}
+              style={{ minHeight: 44, borderRadius: radii[14], alignItems: 'center', justifyContent: 'center' }}
+            >
+              <Text style={{ color: colors.secondary, fontWeight: '700' }}>Close</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
