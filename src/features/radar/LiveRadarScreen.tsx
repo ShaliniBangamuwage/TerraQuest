@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Linking, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import * as Location from 'expo-location';
+import { useIsFocused } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../../navigation/types';
 import { useAppSelector } from '../../app/hooks';
@@ -9,6 +10,7 @@ import { BrandHeader, ScreenIntro, SkeletonBlock } from '../../shared/components
 import { getLayout } from '../../theme/tokens';
 import { fetchNearbyPlaces, fetchRoute, type NearbyPlace } from '../../services/api/travelApi';
 import { getForegroundLocationFix } from '../../services/foregroundLocation';
+import { formatDistance, getDistanceMeters } from './radarUtils';
 import {
   consumeSavedPlaceCleanupNotice,
   getLastKnownLocation,
@@ -35,9 +37,10 @@ export function LiveRadarScreen({ navigation }: NativeStackScreenProps<RootStack
   const { colors, spacing, radii, typography } = useTheme();
   const { width } = useWindowDimensions();
   const layout = getLayout(width);
+  const isFocused = useIsFocused();
   const ownerId = useAppSelector(state => state.auth.user?.id ?? 'guest');
   const countryCatalogue = useAppSelector(state => state.countries.items);
-  const [permission, setPermission] = useState<'checking' | 'granted' | 'denied'>('checking');
+  const [permission, setPermission] = useState<'checking' | 'granted' | 'denied' | 'unavailable'>('checking');
   const [location, setLocation] = useState<{
     coords: { latitude: number; longitude: number; accuracy: number | null };
     timestamp: number;
@@ -53,8 +56,37 @@ export function LiveRadarScreen({ navigation }: NativeStackScreenProps<RootStack
   const [savedCount, setSavedCount] = useState(0);
   const [savedPlaceBookmarks, setSavedPlaceBookmarks] = useState<SavedPlace[]>([]);
   const [placeCleanupNotice, setPlaceCleanupNotice] = useState(false);
+  const addressRef = useRef(address);
+  const geocodeSequenceRef = useRef(0);
+  const locationWriteRef = useRef<Promise<void>>(Promise.resolve());
+  const latestLocationTimestampRef = useRef(0);
 
-  function applyLocation(next: Location.LocationObject) {
+  useEffect(() => {
+    addressRef.current = address;
+  }, [address]);
+
+  const persistLocation = useCallback((
+    next: Location.LocationObject,
+    locationAddress: typeof addressRef.current,
+  ) => {
+    const snapshot = {
+      latitude: next.coords.latitude,
+      longitude: next.coords.longitude,
+      accuracy: next.coords.accuracy,
+      timestamp: next.timestamp,
+      ...(locationAddress?.city ? { city: locationAddress.city } : {}),
+      ...(locationAddress?.region ? { region: locationAddress.region } : {}),
+      ...(locationAddress?.country ? { country: locationAddress.country } : {}),
+    };
+    locationWriteRef.current = locationWriteRef.current
+      .catch(() => undefined)
+      .then(() => saveLastKnownLocation(ownerId, snapshot))
+      .catch(() => setError('Location is available, but its offline copy could not be saved.'));
+  }, [ownerId]);
+
+  const applyLocation = useCallback((next: Location.LocationObject, reverseGeocode = false) => {
+    if (next.timestamp < latestLocationTimestampRef.current) return;
+    latestLocationTimestampRef.current = next.timestamp;
     const saved = {
       coords: {
         latitude: next.coords.latitude,
@@ -64,18 +96,34 @@ export function LiveRadarScreen({ navigation }: NativeStackScreenProps<RootStack
       timestamp: next.timestamp,
     };
     setLocation(saved);
-    void saveLastKnownLocation(ownerId, {
+    const sequence = ++geocodeSequenceRef.current;
+    if (reverseGeocode) {
+      addressRef.current = null;
+      setAddress(null);
+    }
+    persistLocation(next, reverseGeocode ? null : addressRef.current);
+    if (!reverseGeocode) return;
+    void Location.reverseGeocodeAsync({
       latitude: next.coords.latitude,
       longitude: next.coords.longitude,
-      accuracy: next.coords.accuracy,
-      timestamp: next.timestamp,
-      ...(address?.city ? { city: address.city } : {}),
-      ...(address?.region ? { region: address.region } : {}),
-      ...(address?.country ? { country: address.country } : {}),
-    }).catch(() => setError('Location is available, but its offline copy could not be saved.'));
-  }
+    }).then(addresses => {
+      if (sequence !== geocodeSequenceRef.current) return;
+      const result = addresses[0];
+      const nextAddress = result ? {
+        city: result.city,
+        subregion: result.subregion,
+        region: result.region,
+        country: result.country,
+      } : null;
+      addressRef.current = nextAddress;
+      setAddress(nextAddress);
+      persistLocation(next, nextAddress);
+    }).catch(() => {
+      // Keep the latest GPS fix even when reverse geocoding is temporarily unavailable.
+    });
+  }, [persistLocation]);
 
-  async function refreshLocation() {
+  const refreshLocation = useCallback(async () => {
     setPermission('checking');
     setError(null);
     try {
@@ -96,48 +144,20 @@ export function LiveRadarScreen({ navigation }: NativeStackScreenProps<RootStack
         return;
       }
       const next = fix.location;
-      setLocation({
-        coords: {
-          latitude: next.coords.latitude,
-          longitude: next.coords.longitude,
-          accuracy: next.coords.accuracy,
-        },
-        timestamp: next.timestamp,
-      });
-      try {
-        const addresses = await Location.reverseGeocodeAsync({
-          latitude: next.coords.latitude,
-          longitude: next.coords.longitude,
-        });
-        const result = addresses[0];
-        setAddress(result ? {
-          city: result.city,
-          subregion: result.subregion,
-          region: result.region,
-          country: result.country,
-        } : null);
-        await saveLastKnownLocation(ownerId, {
-          latitude: next.coords.latitude,
-          longitude: next.coords.longitude,
-          accuracy: next.coords.accuracy,
-          timestamp: next.timestamp,
-          ...(result?.city ? { city: result.city } : {}),
-          ...(result?.region ? { region: result.region } : {}),
-          ...(result?.country ? { country: result.country } : {}),
-        });
-      } catch {
-        await saveLastKnownLocation(ownerId, {
-          latitude: next.coords.latitude,
-          longitude: next.coords.longitude,
-          accuracy: next.coords.accuracy,
-          timestamp: next.timestamp,
-        });
-      }
+      applyLocation(next, true);
     } catch (cause) {
-      setPermission('denied');
-      setError(cause instanceof Error ? cause.message : 'Location is unavailable.');
+      let denied = false;
+      try {
+        denied = (await Location.getForegroundPermissionsAsync()).status === 'denied';
+      } catch {
+        // A permission lookup failure is not proof that the user denied access.
+      }
+      setPermission(denied ? 'denied' : 'unavailable');
+      setError(denied
+        ? 'Location permission is denied. Enable it in device settings to use Live Radar.'
+        : cause instanceof Error ? `Location is temporarily unavailable: ${cause.message}` : 'Location is temporarily unavailable.');
     }
-  }
+  }, [applyLocation]);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 60000);
@@ -147,16 +167,19 @@ export function LiveRadarScreen({ navigation }: NativeStackScreenProps<RootStack
   useEffect(() => {
     const timer = setTimeout(() => { void refreshLocation(); }, 0);
     void getLastKnownLocation(ownerId).then(cached => {
-      if (!cached) return;
+      if (!cached || cached.timestamp <= latestLocationTimestampRef.current) return;
+      latestLocationTimestampRef.current = cached.timestamp;
+      const cachedAddress = {
+        ...(cached.city !== undefined ? { city: cached.city } : {}),
+        ...(cached.region !== undefined ? { region: cached.region } : {}),
+        ...(cached.country !== undefined ? { country: cached.country } : {}),
+      };
+      addressRef.current = cachedAddress;
       setLocation({
         coords: { latitude: cached.latitude, longitude: cached.longitude, accuracy: cached.accuracy },
         timestamp: cached.timestamp,
       });
-      setAddress({
-        ...(cached.city !== undefined ? { city: cached.city } : {}),
-        ...(cached.region !== undefined ? { region: cached.region } : {}),
-        ...(cached.country !== undefined ? { country: cached.country } : {}),
-      });
+      setAddress(cachedAddress);
     }).catch(cause => {
       setError(cause instanceof Error ? `Last known position could not be loaded: ${cause.message}` : 'Last known position could not be loaded.');
     });
@@ -168,10 +191,10 @@ export function LiveRadarScreen({ navigation }: NativeStackScreenProps<RootStack
       setError(cause instanceof Error ? `Saved places could not be loaded: ${cause.message}` : 'Saved places could not be loaded.');
     });
     return () => clearTimeout(timer);
-  }, [ownerId]);
+  }, [ownerId, refreshLocation]);
 
   useEffect(() => {
-    if (permission !== 'granted') return;
+    if (permission !== 'granted' || !isFocused) return;
     let active = true;
     let subscription: Location.LocationSubscription | null = null;
     void Location.watchPositionAsync({
@@ -180,7 +203,7 @@ export function LiveRadarScreen({ navigation }: NativeStackScreenProps<RootStack
       distanceInterval: 50,
     }, next => {
       if (!active) return;
-      applyLocation(next);
+      applyLocation(next, true);
     }).then(next => {
       if (active) subscription = next;
       else next.remove();
@@ -191,7 +214,7 @@ export function LiveRadarScreen({ navigation }: NativeStackScreenProps<RootStack
       active = false;
       subscription?.remove();
     };
-  }, [permission, ownerId]);
+  }, [permission, ownerId, isFocused, applyLocation]);
 
   useEffect(() => {
     if (!location) return;
@@ -271,13 +294,21 @@ export function LiveRadarScreen({ navigation }: NativeStackScreenProps<RootStack
     if (!location) return;
     const origin = `${location.coords.latitude},${location.coords.longitude}`;
     const destination = `${place.latitude},${place.longitude}`;
+    let mapsUrl: string;
     try {
       const route = await fetchRoute(origin, destination, routeMode);
       setRouteSummary(`Estimated ${routeMode} route: ${route.distanceText ?? 'distance unavailable'} · ${route.durationText ?? 'time unavailable'}.`);
-      await Linking.openURL(route.mapsUrl);
+      mapsUrl = route.mapsUrl;
     } catch {
       setRouteSummary('Opening Google Maps directions. Route estimates require configured Google Routes access.');
-      await Linking.openURL(`https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(origin)}&destination=${encodeURIComponent(destination)}&travelmode=${routeMode}`);
+      mapsUrl = `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(origin)}&destination=${encodeURIComponent(destination)}&travelmode=${routeMode}`;
+    }
+    try {
+      await Linking.openURL(mapsUrl);
+    } catch (cause) {
+      setError(cause instanceof Error
+        ? `Google Maps directions could not be opened: ${cause.message}`
+        : 'Google Maps directions could not be opened.');
     }
   }
 
@@ -304,13 +335,28 @@ export function LiveRadarScreen({ navigation }: NativeStackScreenProps<RootStack
           </Pressable>
         </View>
       ) : null}
+      {(permission === 'unavailable' || permission === 'granted') && !location ? (
+        <View style={{ borderRadius: radii[20], backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, padding: spacing[20], gap: spacing[12] }}>
+          <Text style={{ color: colors.text, fontFamily: typography.heading, fontSize: 18 }}>
+            {permission === 'granted' ? 'GPS position unavailable' : 'Location is temporarily unavailable'}
+          </Text>
+          <Text style={{ color: colors.secondary }}>
+            {permission === 'granted'
+              ? 'Location permission is granted, but a fresh GPS fix is not available. Check device location services and retry.'
+              : 'Check that device location services are enabled, then retry.'}
+          </Text>
+          <Pressable accessibilityRole="button" onPress={() => void refreshLocation()} style={{ minHeight: 48, borderRadius: radii[14], backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center' }}>
+            <Text style={{ color: colors.onAccent, fontWeight: '800' }}>Retry location</Text>
+          </Pressable>
+        </View>
+      ) : null}
       {location ? (
         <View style={{ borderRadius: radii[20], backgroundColor: colors.elevated, borderWidth: 1, borderColor: colors.border, padding: spacing[16], gap: 6 }}>
           <Text style={{ color: colors.accent, fontFamily: typography.mono, fontSize: 10 }}>
             {now - location.timestamp > 5 * 60 * 1000 ? 'LAST KNOWN POSITION · FOREGROUND ONLY' : 'CURRENT POSITION · FOREGROUND ONLY'}
           </Text>
           <Text style={{ color: colors.text, fontFamily: typography.heading, fontSize: 20 }}>
-            {address?.city ?? address?.subregion ?? address?.region ?? address?.country ?? 'Location detected'}
+            {[address?.city ?? address?.subregion ?? address?.region, address?.country].filter(Boolean).join(', ') || 'Location detected'}
           </Text>
           <Text style={{ color: colors.secondary, fontSize: 12 }}>
             {location.coords.latitude.toFixed(5)}, {location.coords.longitude.toFixed(5)} · accuracy {Math.round(location.coords.accuracy ?? 0)} m
@@ -372,12 +418,19 @@ export function LiveRadarScreen({ navigation }: NativeStackScreenProps<RootStack
         <View style={{ gap: spacing[12] }}>
           {places.length > 0 ? <Text style={{ color: colors.secondary, fontSize: 11, textAlign: 'right' }}>Google Maps</Text> : null}
           {places.map(place => {
+            const distance = location ? getDistanceMeters(location.coords, {
+              latitude: place.latitude,
+              longitude: place.longitude,
+            }) : null;
             return (
               <View key={place.id} style={{ borderRadius: radii[16], backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, padding: spacing[16], gap: 6 }}>
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 12 }}>
                   <View style={{ flex: 1 }}>
                     <Text style={{ color: colors.text, fontFamily: typography.heading, fontSize: 17, fontWeight: '700' }}>{place.name}</Text>
                     {place.address ? <Text numberOfLines={2} style={{ color: colors.secondary, fontSize: 12 }}>{place.address}</Text> : null}
+                    <Text style={{ color: colors.secondary, fontSize: 12 }}>
+                      {distance === null ? 'Distance unavailable' : formatDistance(distance)}
+                    </Text>
                   </View>
                   {typeof place.rating === 'number' ? <Text style={{ color: colors.accent, fontWeight: '800' }}>{place.rating.toFixed(1)}★</Text> : null}
                 </View>

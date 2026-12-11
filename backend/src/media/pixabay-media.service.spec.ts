@@ -92,7 +92,11 @@ describe('PixabayMediaService', () => {
           tags: 'travel, mountains',
           user: 'MountainCreator',
           duration: 12,
-          videos: { medium: { url: 'https://cdn.pixabay.com/video/mountain.mp4', width: 720, height: 1280, thumbnail: 'https://cdn.pixabay.com/video/mountain.jpg' } },
+          videos: {
+            large: { url: 'https://cdn.pixabay.com/video/mountain-large.mp4', width: 1080, height: 1920, thumbnail: 'https://cdn.pixabay.com/video/mountain.jpg' },
+            medium: { url: 'https://cdn.pixabay.com/video/mountain-medium.mp4', width: 720, height: 1280, thumbnail: 'https://cdn.pixabay.com/video/mountain.jpg' },
+            small: { url: 'https://cdn.pixabay.com/video/mountain-small.mp4', width: 360, height: 640, thumbnail: 'https://cdn.pixabay.com/video/mountain.jpg' },
+          },
         },
       ],
     }), { status: 200, headers: { 'Content-Type': 'application/json' } });
@@ -111,10 +115,22 @@ describe('PixabayMediaService', () => {
     });
     expect(reels[1]).toMatchObject({
       id: 13,
-      width: 720,
-      height: 1280,
+      videoUrl: 'https://cdn.pixabay.com/video/mountain-large.mp4',
+      width: 1080,
+      height: 1920,
       creator: 'MountainCreator',
       thumbnailUrl: '/api/media/reels/13/thumbnail',
+    });
+    const lowBandwidthReels = await service.searchReels('travel', '12', '1', 'low');
+    expect(lowBandwidthReels[1]).toMatchObject({
+      videoUrl: 'https://cdn.pixabay.com/video/mountain-small.mp4',
+      width: 360,
+      height: 640,
+    });
+    await expect(service.getReelSource('13', 'low')).resolves.toMatchObject({
+      videoUrl: 'https://cdn.pixabay.com/video/mountain-small.mp4',
+      width: 360,
+      height: 640,
     });
     expect(providerRequest).toHaveBeenCalledTimes(1);
   });

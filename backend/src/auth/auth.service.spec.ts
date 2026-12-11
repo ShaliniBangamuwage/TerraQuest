@@ -15,6 +15,13 @@ describe('AuthService', () => {
       create: jest.fn(),
       findUnique: jest.fn(),
     },
+    googleIdentity: {
+      findUnique: jest.fn(),
+      create: jest.fn(),
+    },
+    googleConnection: {
+      findFirst: jest.fn(),
+    },
     refreshSession: {
       create: jest.fn(),
     },
@@ -104,6 +111,21 @@ describe('AuthService', () => {
 
     await expect(service.login({ email: 'unknown@example.com', password: 'incorrect' }))
       .rejects.toBeInstanceOf(UnauthorizedException);
+    expect(prisma.refreshSession.create).not.toHaveBeenCalled();
+  });
+
+  it('does not link a Google identity to an existing account by matching email', async () => {
+    prisma.googleIdentity.findUnique.mockResolvedValue(null);
+    prisma.googleConnection.findFirst.mockResolvedValue(null);
+    prisma.user.findUnique.mockResolvedValue({ id: 'existing-user' });
+
+    await expect(service.loginWithGoogle({
+      sub: 'unlinked-google-sub',
+      email: 'person@example.test',
+      fullName: 'Google Person',
+    })).rejects.toBeInstanceOf(ConflictException);
+    expect(prisma.user.create).not.toHaveBeenCalled();
+    expect(prisma.googleIdentity.create).not.toHaveBeenCalled();
     expect(prisma.refreshSession.create).not.toHaveBeenCalled();
   });
 });

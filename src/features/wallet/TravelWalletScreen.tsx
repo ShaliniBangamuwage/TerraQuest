@@ -21,6 +21,12 @@ import {
 } from '../../services/travelStorage';
 
 const categories: Expense['category'][] = ['food', 'accommodation', 'transport', 'shopping', 'entertainment', 'other'];
+const commonCurrencies = [
+  'AED', 'AUD', 'BDT', 'BRL', 'CAD', 'CHF', 'CNY', 'CZK', 'DKK', 'EGP', 'EUR', 'GBP',
+  'HKD', 'HUF', 'IDR', 'ILS', 'INR', 'ISK', 'JPY', 'KRW', 'LKR', 'MAD', 'MXN', 'MYR',
+  'NOK', 'NZD', 'PHP', 'PLN', 'SEK', 'SGD', 'THB', 'TRY', 'TWD', 'USD', 'VND', 'ZAR',
+];
+type CurrencyTarget = 'expense' | 'from' | 'to';
 
 export function TravelWalletScreen({ navigation }: NativeStackScreenProps<RootStackParamList, 'TravelWallet'>) {
   const { colors, spacing, radii, typography } = useTheme();
@@ -39,6 +45,9 @@ export function TravelWalletScreen({ navigation }: NativeStackScreenProps<RootSt
   const [conversionAmount, setConversionAmount] = useState('1');
   const [conversionFrom, setConversionFrom] = useState('USD');
   const [conversionTo, setConversionTo] = useState('EUR');
+  const [customCurrencyTarget, setCustomCurrencyTarget] = useState<CurrencyTarget | null>(null);
+  const [customCurrencyCode, setCustomCurrencyCode] = useState('');
+  const [currencySelectionError, setCurrencySelectionError] = useState<string | null>(null);
   const [conversionResult, setConversionResult] = useState<{ amount: number; snapshot: ExchangeRateSnapshot; cached: boolean } | null>(null);
   const [conversionError, setConversionError] = useState<string | null>(null);
   const conversionTouched = useRef(false);
@@ -70,6 +79,42 @@ export function TravelWalletScreen({ navigation }: NativeStackScreenProps<RootSt
     () => Array.from(new Set([...trips.map(trip => trip.currency), ...expenses.map(expense => expense.currency)])).sort(),
     [trips, expenses],
   );
+  const currencyOptions = useMemo(
+    () => Array.from(new Set([...commonCurrencies, ...currencyCodes, currency, conversionFrom, conversionTo])).sort(),
+    [currency, currencyCodes, conversionFrom, conversionTo],
+  );
+
+  function applyCustomCurrency(target: CurrencyTarget) {
+    const code = customCurrencyCode.trim().toUpperCase();
+    if (!/^[A-Z]{3}$/.test(code)) {
+      setCurrencySelectionError('Enter a three-letter currency code.');
+      return;
+    }
+    if (target === 'expense') setCurrency(code);
+    if (target === 'from') {
+      setConversionFrom(code);
+      conversionTouched.current = true;
+    }
+    if (target === 'to') {
+      setConversionTo(code);
+      conversionTouched.current = true;
+    }
+    setCurrencySelectionError(null);
+    setCustomCurrencyTarget(null);
+    setCustomCurrencyCode('');
+  }
+
+  function renderCustomCurrencyEntry(target: CurrencyTarget) {
+    if (customCurrencyTarget !== target) return null;
+    return (
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        <TextInput value={customCurrencyCode} onChangeText={value => setCustomCurrencyCode(value.replace(/[^a-zA-Z]/g, '').slice(0, 3).toUpperCase())} placeholder="Other 3-letter code" placeholderTextColor={colors.secondary} accessibilityLabel="Custom currency code" autoCapitalize="characters" maxLength={3} style={{ flex: 1, height: 44, borderRadius: radii[12], borderWidth: 1, borderColor: colors.border, color: colors.text, paddingHorizontal: 12 }} />
+        <Pressable accessibilityRole="button" onPress={() => applyCustomCurrency(target)} style={{ minHeight: 44, paddingHorizontal: 14, borderRadius: radii[12], backgroundColor: colors.accent, justifyContent: 'center' }}>
+          <Text style={{ color: colors.onAccent, fontWeight: '700' }}>Use</Text>
+        </Pressable>
+      </View>
+    );
+  }
   const budgetByCurrency = useMemo(() => Object.fromEntries(currencyCodes.map(code => [
     code,
     trips.filter(trip => trip.currency === code).reduce((sum, trip) => sum + trip.budget, 0),
@@ -192,16 +237,50 @@ export function TravelWalletScreen({ navigation }: NativeStackScreenProps<RootSt
       <View style={{ borderRadius: radii[20], backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, padding: spacing[16], gap: spacing[12] }}>
         <Text style={{ color: colors.text, fontFamily: typography.heading, fontSize: 18 }}>Currency reference</Text>
         <Text style={{ color: colors.secondary, fontSize: 12 }}>Frankfurter provides reference rates from central-bank sources; this is not a real-time trading quote. The latest successful rate is saved for offline use.</Text>
+        <Text style={{ color: colors.secondary, fontSize: 11 }}>From {conversionFrom}</Text>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+          {currencyOptions.map(code => (
+            <Pressable key={`from-${code}`} accessibilityRole="button" accessibilityState={{ selected: conversionFrom === code }} onPress={() => {
+              conversionTouched.current = true;
+              setConversionFrom(code);
+              setCustomCurrencyTarget(null);
+              setCurrencySelectionError(null);
+            }} style={{ minHeight: 40, borderRadius: radii.pill, borderWidth: 1, borderColor: conversionFrom === code ? colors.accent : colors.border, backgroundColor: conversionFrom === code ? colors.accent : colors.surface, paddingHorizontal: 12, justifyContent: 'center' }}>
+              <Text style={{ color: conversionFrom === code ? colors.onAccent : colors.text, fontSize: 12, fontWeight: '700' }}>{code}</Text>
+            </Pressable>
+          ))}
+          <Pressable accessibilityRole="button" onPress={() => {
+            setCustomCurrencyTarget('from');
+            setCurrencySelectionError(null);
+          }} style={{ minHeight: 40, borderRadius: radii.pill, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 12, justifyContent: 'center' }}>
+            <Text style={{ color: colors.text, fontSize: 12 }}>Other…</Text>
+          </Pressable>
+        </ScrollView>
+        {renderCustomCurrencyEntry('from')}
+        {currencySelectionError && customCurrencyTarget === 'from' ? <Text accessibilityRole="alert" style={{ color: colors.error }}>{currencySelectionError}</Text> : null}
+        <Text style={{ color: colors.secondary, fontSize: 11 }}>To {conversionTo}</Text>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+          {currencyOptions.map(code => (
+            <Pressable key={`to-${code}`} accessibilityRole="button" accessibilityState={{ selected: conversionTo === code }} onPress={() => {
+              conversionTouched.current = true;
+              setConversionTo(code);
+              setCustomCurrencyTarget(null);
+              setCurrencySelectionError(null);
+            }} style={{ minHeight: 40, borderRadius: radii.pill, borderWidth: 1, borderColor: conversionTo === code ? colors.accent : colors.border, backgroundColor: conversionTo === code ? colors.accent : colors.surface, paddingHorizontal: 12, justifyContent: 'center' }}>
+              <Text style={{ color: conversionTo === code ? colors.onAccent : colors.text, fontSize: 12, fontWeight: '700' }}>{code}</Text>
+            </Pressable>
+          ))}
+          <Pressable accessibilityRole="button" onPress={() => {
+            setCustomCurrencyTarget('to');
+            setCurrencySelectionError(null);
+          }} style={{ minHeight: 40, borderRadius: radii.pill, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 12, justifyContent: 'center' }}>
+            <Text style={{ color: colors.text, fontSize: 12 }}>Other…</Text>
+          </Pressable>
+        </ScrollView>
+        {renderCustomCurrencyEntry('to')}
+        {currencySelectionError && customCurrencyTarget === 'to' ? <Text accessibilityRole="alert" style={{ color: colors.error }}>{currencySelectionError}</Text> : null}
         <View style={{ flexDirection: 'row', gap: 8 }}>
           <TextInput value={conversionAmount} onChangeText={setConversionAmount} keyboardType="decimal-pad" accessibilityLabel="Amount to convert" style={{ flex: 1, height: 48, borderRadius: radii[12], borderWidth: 1, borderColor: colors.border, color: colors.text, paddingHorizontal: 12 }} />
-          <TextInput value={conversionFrom} onChangeText={value => {
-            conversionTouched.current = true;
-            setConversionFrom(value.toUpperCase());
-          }} accessibilityLabel="Source currency code" autoCapitalize="characters" maxLength={3} style={{ width: 76, height: 48, borderRadius: radii[12], borderWidth: 1, borderColor: colors.border, color: colors.text, textAlign: 'center' }} />
-          <TextInput value={conversionTo} onChangeText={value => {
-            conversionTouched.current = true;
-            setConversionTo(value.toUpperCase());
-          }} accessibilityLabel="Target currency code" autoCapitalize="characters" maxLength={3} style={{ width: 76, height: 48, borderRadius: radii[12], borderWidth: 1, borderColor: colors.border, color: colors.text, textAlign: 'center' }} />
         </View>
         {conversionError ? <Text accessibilityRole="alert" style={{ color: colors.error }}>{conversionError}</Text> : null}
         {conversionResult ? (
@@ -234,8 +313,27 @@ export function TravelWalletScreen({ navigation }: NativeStackScreenProps<RootSt
         <Text style={{ color: colors.text, fontFamily: typography.heading, fontSize: 18 }}>{editingExpenseId ? 'Edit expense' : 'Add expense'}</Text>
         <View style={{ flexDirection: 'row', gap: 8 }}>
           <TextInput value={amount} onChangeText={setAmount} placeholder="Amount" placeholderTextColor={colors.secondary} keyboardType="decimal-pad" style={{ flex: 1, height: 48, borderRadius: radii[12], borderWidth: 1, borderColor: colors.border, color: colors.text, paddingHorizontal: 14 }} />
-          <TextInput value={currency} onChangeText={value => setCurrency(value.toUpperCase())} placeholder="USD" placeholderTextColor={colors.secondary} autoCapitalize="characters" style={{ width: 84, height: 48, borderRadius: radii[12], borderWidth: 1, borderColor: colors.border, color: colors.text, textAlign: 'center' }} />
         </View>
+        <Text style={{ color: colors.secondary, fontSize: 11 }}>Expense currency</Text>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+          {currencyOptions.map(code => (
+            <Pressable key={`expense-${code}`} accessibilityRole="button" accessibilityState={{ selected: currency === code }} onPress={() => {
+              setCurrency(code);
+              setCustomCurrencyTarget(null);
+              setCurrencySelectionError(null);
+            }} style={{ minHeight: 40, borderRadius: radii.pill, borderWidth: 1, borderColor: currency === code ? colors.accent : colors.border, backgroundColor: currency === code ? colors.accent : colors.surface, paddingHorizontal: 12, justifyContent: 'center' }}>
+              <Text style={{ color: currency === code ? colors.onAccent : colors.text, fontSize: 12, fontWeight: '700' }}>{code}</Text>
+            </Pressable>
+          ))}
+          <Pressable accessibilityRole="button" onPress={() => {
+            setCustomCurrencyTarget('expense');
+            setCurrencySelectionError(null);
+          }} style={{ minHeight: 40, borderRadius: radii.pill, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 12, justifyContent: 'center' }}>
+            <Text style={{ color: colors.text, fontSize: 12 }}>Other…</Text>
+          </Pressable>
+        </ScrollView>
+        {renderCustomCurrencyEntry('expense')}
+        {currencySelectionError && customCurrencyTarget === 'expense' ? <Text accessibilityRole="alert" style={{ color: colors.error }}>{currencySelectionError}</Text> : null}
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
           {categories.map(item => (
             <Pressable key={item} accessibilityRole="button" accessibilityState={{ selected: category === item }} onPress={() => setCategory(item)} style={{ minHeight: 40, borderRadius: radii.pill, borderWidth: 1, borderColor: category === item ? colors.accent : colors.border, backgroundColor: category === item ? colors.accent : colors.surface, paddingHorizontal: 12, justifyContent: 'center' }}>

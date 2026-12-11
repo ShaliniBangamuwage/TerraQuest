@@ -8,7 +8,7 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { Prisma } from '@prisma/client';
 import * as argon2 from 'argon2';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import type { LoginDto, RegisterDto } from './auth.dto';
 import type { AccessTokenClaims, AuthenticatedUser } from './auth.types';
@@ -69,6 +69,83 @@ export class AuthService {
       { id: user.id, email: user.email, fullName: user.fullName },
       userAgent,
     );
+  }
+
+  async loginWithGoogle(
+    identity: { sub: string; email: string; fullName: string },
+    userAgent?: string,
+  ): Promise<TokenPair> {
+    const linked = await this.prisma.googleIdentity.findUnique({
+      where: { googleSub: identity.sub },
+      include: { user: { select: { id: true, email: true, fullName: true } } },
+    });
+    if (linked) return this.issueSession(linked.userId, linked.user, userAgent);
+
+    const legacyLink = await this.prisma.googleConnection.findFirst({
+      where: { googleSub: identity.sub },
+      select: { userId: true },
+    });
+    if (legacyLink) {
+      const user = await this.prisma.user.findUnique({
+        where: { id: legacyLink.userId },
+        select: { id: true, email: true, fullName: true },
+      });
+      if (!user) throw new UnauthorizedException('The linked TerraQuest account is unavailable.');
+      try {
+        await this.prisma.googleIdentity.create({
+          data: { googleSub: identity.sub, userId: user.id, googleEmail: identity.email },
+        });
+      } catch {
+        const concurrentLink = await this.prisma.googleIdentity.findUnique({
+          where: { googleSub: identity.sub },
+          select: { userId: true },
+        });
+        if (!concurrentLink || concurrentLink.userId !== user.id) {
+          throw new ConflictException('This Google account is linked to a different TerraQuest account.');
+        }
+      }
+      return this.issueSession(user.id, user, userAgent);
+    }
+
+    const emailOwner = await this.prisma.user.findUnique({
+      where: { email: identity.email },
+      select: { id: true },
+    });
+    if (emailOwner) {
+      throw new ConflictException(
+        'A TerraQuest account already uses this email. Sign in to that account and explicitly link Google from integrations.',
+      );
+    }
+
+    const passwordHash = await argon2.hash(randomBytes(48).toString('base64url'), { type: argon2.argon2id });
+    let user: AuthenticatedUser;
+    try {
+      user = await this.prisma.$transaction(async transaction => {
+        const created = await transaction.user.create({
+          data: {
+            fullName: identity.fullName,
+            email: identity.email,
+            passwordHash,
+            preferences: { create: { preferences: {} } },
+          },
+          select: { id: true, email: true, fullName: true },
+        });
+        await transaction.googleIdentity.create({
+          data: { googleSub: identity.sub, userId: created.id, googleEmail: identity.email },
+        });
+        return created;
+      });
+    } catch {
+      const concurrentLink = await this.prisma.googleIdentity.findUnique({
+        where: { googleSub: identity.sub },
+        include: { user: { select: { id: true, email: true, fullName: true } } },
+      });
+      if (concurrentLink) return this.issueSession(concurrentLink.userId, concurrentLink.user, userAgent);
+      throw new ConflictException(
+        'A TerraQuest account already uses this email. Sign in to that account and explicitly link Google from integrations.',
+      );
+    }
+    return this.issueSession(user.id, user, userAgent);
   }
 
   async refresh(token: string, userAgent?: string): Promise<TokenPair> {

@@ -73,7 +73,7 @@ export type ExchangeRateSnapshot = {
 
 export type MutationQueueItem = {
   id: string;
-  entity: 'trip' | 'expense' | 'saved-place';
+  entity: 'trip' | 'expense' | 'saved-place' | 'emergency-contact' | 'journal-entry';
   operation: 'upsert' | 'delete';
   payload: unknown;
   createdAt: string;
@@ -103,9 +103,10 @@ export type LastKnownLocation = {
   country?: string;
 };
 
-export type EmergencyContactRecord = { id: string; label: string; phone: string };
+export type EmergencyContactRecord = { id: string; remoteId?: string; label: string; phone: string };
 export type TravelJournalEntry = {
   id: string;
+  remoteId?: string;
   title: string;
   body: string;
   visitedAt: string;
@@ -393,8 +394,12 @@ export async function listEmergencyContacts(ownerId: string): Promise<EmergencyC
 
 export async function saveEmergencyContact(ownerId: string, contact: EmergencyContactRecord): Promise<EmergencyContactRecord[]> {
   const contacts = await listEmergencyContacts(ownerId);
-  const updated = [contact, ...contacts.filter(item => item.id !== contact.id)];
+  const existing = contacts.find(item => item.id === contact.id);
+  const saved = { ...contact, ...(contact.remoteId || !existing?.remoteId ? {} : { remoteId: existing.remoteId }) };
+  const updated = [saved, ...contacts.filter(item => item.id !== contact.id)];
   await AsyncStorage.setItem(emergencyContactsKey(ownerId), JSON.stringify(updated));
+  await enqueueMutation(ownerId, 'emergency-contact', 'upsert', saved);
+  if (ownerId !== 'guest') await syncMutationQueue(ownerId).catch(() => undefined);
   return updated;
 }
 
@@ -404,20 +409,36 @@ export async function listJournalEntries(ownerId: string): Promise<TravelJournal
 
 export async function saveJournalEntry(ownerId: string, entry: TravelJournalEntry): Promise<TravelJournalEntry[]> {
   const entries = await listJournalEntries(ownerId);
-  const updated = [entry, ...entries.filter(item => item.id !== entry.id)];
+  const existing = entries.find(item => item.id === entry.id);
+  const saved = { ...entry, ...(entry.remoteId || !existing?.remoteId ? {} : { remoteId: existing.remoteId }) };
+  const updated = [saved, ...entries.filter(item => item.id !== entry.id)];
   await AsyncStorage.setItem(journalEntriesKey(ownerId), JSON.stringify(updated));
+  await enqueueMutation(ownerId, 'journal-entry', 'upsert', saved);
+  if (ownerId !== 'guest') await syncMutationQueue(ownerId).catch(() => undefined);
   return updated;
 }
 
 export async function deleteEmergencyContact(ownerId: string, contactId: string): Promise<EmergencyContactRecord[]> {
-  const updated = (await listEmergencyContacts(ownerId)).filter(contact => contact.id !== contactId);
+  const contacts = await listEmergencyContacts(ownerId);
+  const contact = contacts.find(item => item.id === contactId);
+  const updated = contacts.filter(item => item.id !== contactId);
   await AsyncStorage.setItem(emergencyContactsKey(ownerId), JSON.stringify(updated));
+  if (contact) {
+    await enqueueMutation(ownerId, 'emergency-contact', 'delete', contact);
+    if (ownerId !== 'guest') await syncMutationQueue(ownerId).catch(() => undefined);
+  }
   return updated;
 }
 
 export async function deleteJournalEntry(ownerId: string, entryId: string): Promise<TravelJournalEntry[]> {
-  const updated = (await listJournalEntries(ownerId)).filter(entry => entry.id !== entryId);
+  const entries = await listJournalEntries(ownerId);
+  const entry = entries.find(item => item.id === entryId);
+  const updated = entries.filter(item => item.id !== entryId);
   await AsyncStorage.setItem(journalEntriesKey(ownerId), JSON.stringify(updated));
+  if (entry) {
+    await enqueueMutation(ownerId, 'journal-entry', 'delete', entry);
+    if (ownerId !== 'guest') await syncMutationQueue(ownerId).catch(() => undefined);
+  }
   return updated;
 }
 
@@ -467,11 +488,11 @@ export async function removeMutation(ownerId: string, mutationId: string): Promi
   await AsyncStorage.setItem(queueKey(ownerId), JSON.stringify(queue.filter(item => item.id !== mutationId)));
 }
 
-export async function syncMutationQueue(ownerId: string): Promise<number> {
+export async function syncMutationQueue(ownerId: string, forceRetry = false): Promise<number> {
   if (ownerId === 'guest') return 0;
   const active = synchronizationTasks.get(ownerId);
   if (active) return active;
-  const task = performMutationQueueSync(ownerId);
+  const task = performMutationQueueSync(ownerId, forceRetry);
   synchronizationTasks.set(ownerId, task);
   try {
     return await task;
@@ -480,11 +501,106 @@ export async function syncMutationQueue(ownerId: string): Promise<number> {
   }
 }
 
-async function performMutationQueueSync(ownerId: string): Promise<number> {
+type RemoteEmergencyContact = {
+  id: string;
+  clientMutationId: string | null;
+  label: string;
+  phone: string;
+};
+
+type RemoteJournalEntry = {
+  id: string;
+  clientMutationId: string | null;
+  title: string;
+  body: string;
+  visitedAt: string;
+};
+
+export async function syncAccountTravelRecords(ownerId: string, forceRetry = false): Promise<number> {
+  if (ownerId === 'guest') return 0;
+  const synced = await syncMutationQueue(ownerId, forceRetry);
+  try {
+    const [remoteContacts, remoteEntries] = await Promise.all([
+      authenticatedJson<RemoteEmergencyContact[]>('/travel/emergency-contacts'),
+      authenticatedJson<RemoteJournalEntry[]>('/travel/journal-entries'),
+    ]);
+    if (Array.isArray(remoteContacts)) await reconcileEmergencyContacts(ownerId, remoteContacts);
+    if (Array.isArray(remoteEntries)) await reconcileJournalEntries(ownerId, remoteEntries);
+  } catch {
+    // Keep local records and queued writes intact when the server is unreachable.
+  }
+  return synced;
+}
+
+async function reconcileEmergencyContacts(ownerId: string, remoteContacts: RemoteEmergencyContact[]): Promise<void> {
+  const [localContacts, queue] = await Promise.all([
+    listEmergencyContacts(ownerId),
+    readMutationQueue(ownerId),
+  ]);
+  const pendingUpserts = new Set(queue
+    .filter(item => item.entity === 'emergency-contact' && item.operation === 'upsert')
+    .map(item => (item.payload as Partial<EmergencyContactRecord>).id));
+  const pendingDeletes = new Set(queue
+    .filter(item => item.entity === 'emergency-contact' && item.operation === 'delete')
+    .map(item => (item.payload as Partial<EmergencyContactRecord>).id));
+  const remoteIds = new Set(remoteContacts.map(contact => contact.id));
+  const reconciled = new Map<string, EmergencyContactRecord>();
+
+  for (const contact of remoteContacts) {
+    if (!contact.id || !contact.label || !contact.phone) continue;
+    const id = contact.clientMutationId || contact.id;
+    if (pendingDeletes.has(id)) continue;
+    const existing = localContacts.find(item => item.id === id || item.remoteId === contact.id);
+    reconciled.set(id, pendingUpserts.has(id) && existing
+      ? { ...existing, remoteId: contact.id }
+      : { id, remoteId: contact.id, label: contact.label, phone: contact.phone });
+  }
+
+  for (const contact of localContacts) {
+    if (contact.remoteId && !remoteIds.has(contact.remoteId) &&
+        !pendingUpserts.has(contact.id) && !pendingDeletes.has(contact.id)) continue;
+    if (!reconciled.has(contact.id)) reconciled.set(contact.id, contact);
+  }
+  await AsyncStorage.setItem(emergencyContactsKey(ownerId), JSON.stringify(Array.from(reconciled.values())));
+}
+
+async function reconcileJournalEntries(ownerId: string, remoteEntries: RemoteJournalEntry[]): Promise<void> {
+  const [localEntries, queue] = await Promise.all([
+    listJournalEntries(ownerId),
+    readMutationQueue(ownerId),
+  ]);
+  const pendingUpserts = new Set(queue
+    .filter(item => item.entity === 'journal-entry' && item.operation === 'upsert')
+    .map(item => (item.payload as Partial<TravelJournalEntry>).id));
+  const pendingDeletes = new Set(queue
+    .filter(item => item.entity === 'journal-entry' && item.operation === 'delete')
+    .map(item => (item.payload as Partial<TravelJournalEntry>).id));
+  const remoteIds = new Set(remoteEntries.map(entry => entry.id));
+  const reconciled = new Map<string, TravelJournalEntry>();
+
+  for (const entry of remoteEntries) {
+    if (!entry.id || !entry.title || !entry.body || typeof entry.visitedAt !== 'string') continue;
+    const id = entry.clientMutationId || entry.id;
+    if (pendingDeletes.has(id)) continue;
+    const existing = localEntries.find(item => item.id === id || item.remoteId === entry.id);
+    reconciled.set(id, pendingUpserts.has(id) && existing
+      ? { ...existing, remoteId: entry.id }
+      : { id, remoteId: entry.id, title: entry.title, body: entry.body, visitedAt: entry.visitedAt });
+  }
+
+  for (const entry of localEntries) {
+    if (entry.remoteId && !remoteIds.has(entry.remoteId) &&
+        !pendingUpserts.has(entry.id) && !pendingDeletes.has(entry.id)) continue;
+    if (!reconciled.has(entry.id)) reconciled.set(entry.id, entry);
+  }
+  await AsyncStorage.setItem(journalEntriesKey(ownerId), JSON.stringify(Array.from(reconciled.values())));
+}
+
+async function performMutationQueueSync(ownerId: string, forceRetry: boolean): Promise<number> {
   const queue = await readMutationQueue(ownerId);
   let synced = 0;
   for (const mutation of queue) {
-    if (new Date(mutation.nextAttemptAt).getTime() > Date.now()) continue;
+    if (!forceRetry && new Date(mutation.nextAttemptAt).getTime() > Date.now()) continue;
     try {
       if (mutation.entity === 'trip') {
         const payload = mutation.payload as Partial<Trip>;
@@ -624,6 +740,77 @@ async function performMutationQueueSync(ownerId: string): Promise<number> {
             const places = await readPlaces(ownerId);
             const place = places.find(item => item.id === payload.id);
             if (place) await writePlace(ownerId, { ...place, remoteId: response.id });
+          }
+        }
+      } else if (mutation.entity === 'emergency-contact') {
+        const payload = mutation.payload as Partial<EmergencyContactRecord>;
+        if (mutation.operation === 'delete') {
+          if (payload.remoteId) {
+            await authenticatedJson(`/travel/emergency-contacts/${payload.remoteId}`, { method: 'DELETE' });
+          } else if (payload.id) {
+            await authenticatedJson(`/travel/emergency-contacts/client/${encodeURIComponent(payload.id)}`, { method: 'DELETE' });
+          }
+        } else {
+          const response = payload.remoteId
+            ? await authenticatedJson<{ id: string }>(`/travel/emergency-contacts/${payload.remoteId}`, {
+              method: 'PATCH',
+              body: JSON.stringify({ label: payload.label, phone: payload.phone }),
+            })
+            : await authenticatedJson<{ id: string }>('/travel/emergency-contacts', {
+              method: 'POST',
+              body: JSON.stringify({
+                clientMutationId: payload.id,
+                label: payload.label,
+                phone: payload.phone,
+              }),
+            });
+          if (response.id && payload.id) {
+            const contacts = await listEmergencyContacts(ownerId);
+            const contact = contacts.find(item => item.id === payload.id);
+            if (contact) {
+              await AsyncStorage.setItem(
+                emergencyContactsKey(ownerId),
+                JSON.stringify(contacts.map(item => item.id === payload.id ? { ...item, remoteId: response.id } : item)),
+              );
+            }
+          }
+        }
+      } else if (mutation.entity === 'journal-entry') {
+        const payload = mutation.payload as Partial<TravelJournalEntry>;
+        if (mutation.operation === 'delete') {
+          if (payload.remoteId) {
+            await authenticatedJson(`/travel/journal-entries/${payload.remoteId}`, { method: 'DELETE' });
+          } else if (payload.id) {
+            await authenticatedJson(`/travel/journal-entries/client/${encodeURIComponent(payload.id)}`, { method: 'DELETE' });
+          }
+        } else {
+          const response = payload.remoteId
+            ? await authenticatedJson<{ id: string }>(`/travel/journal-entries/${payload.remoteId}`, {
+              method: 'PATCH',
+              body: JSON.stringify({
+                title: payload.title,
+                body: payload.body,
+                visitedAt: payload.visitedAt,
+              }),
+            })
+            : await authenticatedJson<{ id: string }>('/travel/journal-entries', {
+              method: 'POST',
+              body: JSON.stringify({
+                clientMutationId: payload.id,
+                title: payload.title,
+                body: payload.body,
+                visitedAt: payload.visitedAt,
+              }),
+            });
+          if (response.id && payload.id) {
+            const entries = await listJournalEntries(ownerId);
+            const entry = entries.find(item => item.id === payload.id);
+            if (entry) {
+              await AsyncStorage.setItem(
+                journalEntriesKey(ownerId),
+                JSON.stringify(entries.map(item => item.id === payload.id ? { ...item, remoteId: response.id } : item)),
+              );
+            }
           }
         }
       }

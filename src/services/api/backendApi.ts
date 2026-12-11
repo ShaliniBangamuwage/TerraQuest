@@ -1,4 +1,4 @@
-import { Platform } from 'react-native';
+import { AppState, Linking, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   clearSessionCredentials,
@@ -124,6 +124,51 @@ export async function loginWithBackend(email: string, password: string): Promise
   await AsyncStorage.removeItem(WEB_SIGNOUT_MARKER);
   await cacheAuthenticatedUser(result.user);
   return result.user;
+}
+
+export async function loginWithGoogle(): Promise<ApiUser | null> {
+  const nativeClient = Platform.OS !== 'web';
+  const response = await fetch(`${API_BASE_URL}/auth/google/start`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json', ...platformHeaders() },
+    body: '{}',
+  });
+  if (!response.ok) throw await responseError(response);
+  const start = await response.json() as { authorizationUrl?: string; completionToken?: string };
+  if (!start.authorizationUrl) throw new Error('Google sign-in could not be started.');
+
+  if (!nativeClient) {
+    if (typeof window === 'undefined') throw new Error('Google sign-in is unavailable in this browser.');
+    await AsyncStorage.removeItem(WEB_SIGNOUT_MARKER);
+    window.location.assign(start.authorizationUrl);
+    return null;
+  }
+  if (!start.completionToken) throw new Error('Google sign-in could not be completed securely.');
+
+  await Linking.openURL(start.authorizationUrl);
+  const deadline = Date.now() + 9 * 60 * 1000;
+  while (Date.now() < deadline) {
+    await new Promise(resolve => setTimeout(resolve, 2000));
+    if (AppState.currentState !== 'active') continue;
+    const completion = await fetch(`${API_BASE_URL}/auth/google/complete`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json', ...platformHeaders() },
+      body: JSON.stringify({ completionToken: start.completionToken }),
+    });
+    if (completion.status === 202) continue;
+    if (!completion.ok) throw await responseError(completion);
+    const result = await completion.json() as TokenResponse;
+    if (!result.user || !result.accessToken || !result.refreshToken) {
+      throw new Error('Google sign-in returned an incomplete TerraQuest session.');
+    }
+    await storeSessionCredentials({ accessToken: result.accessToken, refreshToken: result.refreshToken });
+    await AsyncStorage.removeItem(WEB_SIGNOUT_MARKER);
+    await cacheAuthenticatedUser(result.user);
+    return result.user;
+  }
+  throw new Error('Google sign-in expired. Return to TerraQuest and try again.');
 }
 
 async function refreshSession(): Promise<TokenResponse | null> {

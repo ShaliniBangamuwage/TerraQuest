@@ -1,9 +1,18 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import type { Request } from 'express';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { AuthGuard, getAuthenticatedUser } from '../auth/auth.guard';
 import type { AuthenticatedUser } from '../auth/auth.types';
-import { CreateExpenseDto, CreateSavedPlaceDto, CreateTripDto, UpdateTripDto } from './travel.dto';
+import {
+  CreateEmergencyContactDto,
+  CreateExpenseDto,
+  CreateSavedPlaceDto,
+  CreateTravelJournalEntryDto,
+  CreateTripDto,
+  UpdateEmergencyContactDto,
+  UpdateTravelJournalEntryDto,
+  UpdateTripDto,
+} from './travel.dto';
 import { TravelService } from './travel.service';
 
 type UserRequest = Request & { user?: AuthenticatedUser };
@@ -92,5 +101,69 @@ export class TravelController {
     @Param('clientMutationId') clientMutationId: string,
   ) {
     return this.travel.deleteSavedPlaceByClientMutationId(getAuthenticatedUser(request).id, clientMutationId);
+  }
+
+  @Get('emergency-contacts')
+  emergencyContacts(@Req() request: UserRequest) {
+    return this.travel.listEmergencyContacts(getAuthenticatedUser(request).id);
+  }
+
+  @Post('emergency-contacts')
+  createEmergencyContact(@Req() request: UserRequest, @Body() dto: CreateEmergencyContactDto) {
+    return this.travel.createEmergencyContact(getAuthenticatedUser(request).id, dto);
+  }
+
+  @Patch('emergency-contacts/:id')
+  updateEmergencyContact(
+    @Req() request: UserRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateEmergencyContactDto,
+  ) {
+    return this.travel.updateEmergencyContact(getAuthenticatedUser(request).id, id, dto);
+  }
+
+  @Delete('emergency-contacts/:id')
+  deleteEmergencyContact(@Req() request: UserRequest, @Param('id', ParseUUIDPipe) id: string) {
+    return this.travel.deleteEmergencyContact(getAuthenticatedUser(request).id, id);
+  }
+
+  @Delete('emergency-contacts/client/:clientMutationId')
+  deleteEmergencyContactByClientMutationId(
+    @Req() request: UserRequest,
+    @Param('clientMutationId') clientMutationId: string,
+  ) {
+    return this.travel.deleteEmergencyContactByClientMutationId(getAuthenticatedUser(request).id, clientMutationId);
+  }
+
+  @Get('journal-entries')
+  journalEntries(@Req() request: UserRequest) {
+    return this.travel.listJournalEntries(getAuthenticatedUser(request).id);
+  }
+
+  @Post('journal-entries')
+  createJournalEntry(@Req() request: UserRequest, @Body() dto: CreateTravelJournalEntryDto) {
+    return this.travel.createJournalEntry(getAuthenticatedUser(request).id, dto);
+  }
+
+  @Patch('journal-entries/:id')
+  updateJournalEntry(
+    @Req() request: UserRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateTravelJournalEntryDto,
+  ) {
+    return this.travel.updateJournalEntry(getAuthenticatedUser(request).id, id, dto);
+  }
+
+  @Delete('journal-entries/:id')
+  deleteJournalEntry(@Req() request: UserRequest, @Param('id', ParseUUIDPipe) id: string) {
+    return this.travel.deleteJournalEntry(getAuthenticatedUser(request).id, id);
+  }
+
+  @Delete('journal-entries/client/:clientMutationId')
+  deleteJournalEntryByClientMutationId(
+    @Req() request: UserRequest,
+    @Param('clientMutationId') clientMutationId: string,
+  ) {
+    return this.travel.deleteJournalEntryByClientMutationId(getAuthenticatedUser(request).id, clientMutationId);
   }
 }

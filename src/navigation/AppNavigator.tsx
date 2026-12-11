@@ -26,7 +26,7 @@ import { getLayout } from '../theme/tokens';
 import { LiveRadarScreen } from '../features/radar/LiveRadarScreen';
 import { TripPlannerScreen, OfflinePacksScreen } from '../features/travel/TravelScreens';
 import { TravelWalletScreen } from '../features/wallet/TravelWalletScreen';
-import { listDestinationPacks, listSavedPlaces, syncMutationQueue } from '../services/travelStorage';
+import { listDestinationPacks, listSavedPlaces, syncAccountTravelRecords } from '../services/travelStorage';
 import { DigitalPassportScreen, TranslatorScreen, TravelGuardianScreen } from '../features/tools/SmartToolsScreens';
 import { GoogleIntegrationsScreen } from '../features/tools/GoogleIntegrationsScreen';
 import type { AppTabParamList, AuthStackParamList, RootStackParamList } from './types';
@@ -229,8 +229,9 @@ export default function AppNavigator() {
     let wasOffline = false;
     void Network.getNetworkStateAsync()
       .then(state => {
-        wasOffline = state.isConnected === false;
+        wasOffline = state.isConnected !== true;
         initialized = true;
+        if (!wasOffline) void syncAccountTravelRecords(user.id, true);
       })
       .catch(error => {
         initialized = true;
@@ -240,7 +241,7 @@ export default function AppNavigator() {
       const isOffline = state.isConnected !== true;
       if (initialized && wasOffline && !isOffline) {
         void dispatch(loadFavourites());
-        void syncMutationQueue(user.id);
+        void syncAccountTravelRecords(user.id, true);
       }
       wasOffline = isOffline;
     });

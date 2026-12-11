@@ -30,6 +30,8 @@ export type PixabayReel = {
 };
 
 type CachedResults<T> = { expiresAt: number; items: T[] };
+export type PixabayVideoQuality = 'high' | 'standard' | 'low';
+export type PixabayReelSource = { id: number; videoUrl: string; width: number; height: number };
 
 function resolveApiAsset(path: string): string {
   const apiRoot = new URL(API_BASE_URL);
@@ -62,8 +64,9 @@ async function fetchMedia<T>(
   perPage: number,
   validate: (value: unknown) => value is T[],
   page = 1,
+  quality?: PixabayVideoQuality,
 ): Promise<T[]> {
-  const cacheKey = `${CACHE_PREFIX}${path}:${query.toLowerCase()}:${perPage}:${page}`;
+  const cacheKey = `${CACHE_PREFIX}${path}:${query.toLowerCase()}:${perPage}:${page}:${quality ?? ''}`;
   const cacheLocally = path !== 'reels';
   let cachedText: string | null = null;
   if (cacheLocally) {
@@ -93,7 +96,10 @@ async function fetchMedia<T>(
   const url = new URL(`${API_BASE_URL}/media/${path}`);
   url.searchParams.set('query', query);
   url.searchParams.set('perPage', String(perPage));
-  if (path === 'reels') url.searchParams.set('page', String(page));
+  if (path === 'reels') {
+    url.searchParams.set('page', String(page));
+    if (quality) url.searchParams.set('quality', quality);
+  }
   try {
     const response = await fetch(url.toString(), { signal: AbortSignal.timeout(12_000) });
     if (!response.ok) throw new Error(`Media request failed (${response.status})`);
@@ -126,6 +132,45 @@ export function getPixabayPhotos(query: string, perPage = 6): Promise<PixabayPho
   return fetchMedia('photos', query, perPage, isPhotoList);
 }
 
-export function getPixabayReels(query = 'island waterfall', perPage = 20, page = 1): Promise<PixabayReel[]> {
-  return fetchMedia('reels', query, perPage, isReelList, page);
+export function getPixabayReels(
+  query = 'island waterfall',
+  perPage = 20,
+  page = 1,
+  quality: PixabayVideoQuality = 'high',
+): Promise<PixabayReel[]> {
+  return fetchMedia('reels', query, perPage, isReelList, page, quality);
+}
+
+export async function getPixabayReelSource(
+  id: string,
+  quality: PixabayVideoQuality = 'low',
+): Promise<PixabayReelSource> {
+  const url = new URL(`${API_BASE_URL}/media/reels/${encodeURIComponent(id)}/source`);
+  url.searchParams.set('quality', quality);
+  const response = await fetch(url.toString(), { signal: AbortSignal.timeout(8_000) });
+  if (!response.ok) throw new Error(`Lower-bandwidth video request failed (${response.status})`);
+  const payload: unknown = await response.json();
+  if (
+    typeof payload !== 'object' || payload === null ||
+    !('id' in payload) || payload.id !== Number(id) ||
+    !('videoUrl' in payload) || typeof payload.videoUrl !== 'string' ||
+    !payload.videoUrl.startsWith('https://') ||
+    !('width' in payload) || typeof payload.width !== 'number' ||
+    !('height' in payload) || typeof payload.height !== 'number'
+  ) {
+    throw new Error('Media service returned an invalid lower-bandwidth source');
+  }
+  const sourceUrl = new URL(payload.videoUrl);
+  if (
+    sourceUrl.protocol !== 'https:' ||
+    (sourceUrl.hostname !== 'pixabay.com' && !sourceUrl.hostname.endsWith('.pixabay.com'))
+  ) {
+    throw new Error('Media service returned an untrusted video source');
+  }
+  return {
+    id: payload.id,
+    videoUrl: payload.videoUrl,
+    width: payload.width,
+    height: payload.height,
+  };
 }

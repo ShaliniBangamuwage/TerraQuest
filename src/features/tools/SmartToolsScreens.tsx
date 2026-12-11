@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Linking, Pressable, ScrollView, Share, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { Linking, Modal, Pressable, ScrollView, Share, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import * as Speech from 'expo-speech';
 import * as Location from 'expo-location';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -29,6 +29,33 @@ import {
 type ToolProps<T extends 'Translator' | 'TravelGuardian' | 'DigitalPassport'> =
   NativeStackScreenProps<RootStackParamList, T>;
 
+const translationLanguages = [
+  { code: 'ar', name: 'Arabic' },
+  { code: 'bn', name: 'Bengali' },
+  { code: 'zh-CN', name: 'Chinese (Simplified)' },
+  { code: 'zh-TW', name: 'Chinese (Traditional)' },
+  { code: 'nl', name: 'Dutch' },
+  { code: 'en', name: 'English' },
+  { code: 'fr', name: 'French' },
+  { code: 'de', name: 'German' },
+  { code: 'el', name: 'Greek' },
+  { code: 'hi', name: 'Hindi' },
+  { code: 'id', name: 'Indonesian' },
+  { code: 'it', name: 'Italian' },
+  { code: 'ja', name: 'Japanese' },
+  { code: 'ko', name: 'Korean' },
+  { code: 'fa', name: 'Persian' },
+  { code: 'pl', name: 'Polish' },
+  { code: 'pt', name: 'Portuguese' },
+  { code: 'ru', name: 'Russian' },
+  { code: 'es', name: 'Spanish' },
+  { code: 'sw', name: 'Swahili' },
+  { code: 'th', name: 'Thai' },
+  { code: 'tr', name: 'Turkish' },
+  { code: 'uk', name: 'Ukrainian' },
+  { code: 'vi', name: 'Vietnamese' },
+] as const;
+
 export function TranslatorScreen({ navigation }: ToolProps<'Translator'>) {
   const { colors, spacing, radii, typography } = useTheme();
   const { width } = useWindowDimensions();
@@ -37,6 +64,7 @@ export function TranslatorScreen({ navigation }: ToolProps<'Translator'>) {
   const translationHistoryKey = `terraquest.translation-history.v1.${ownerId}`;
   const [source, setSource] = useState('en');
   const [target, setTarget] = useState('es');
+  const [languagePicker, setLanguagePicker] = useState<'source' | 'target' | null>(null);
   const [text, setText] = useState('');
   const [result, setResult] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -60,10 +88,17 @@ export function TranslatorScreen({ navigation }: ToolProps<'Translator'>) {
       setError('Enter text to translate.');
       return;
     }
+    if (
+      !translationLanguages.some(language => language.code === target) ||
+      (source !== 'auto' && !translationLanguages.some(language => language.code === source))
+    ) {
+      setError('Choose a supported source and target language.');
+      return;
+    }
     try {
       const response = await authenticatedJson<{ translatedText: string }>('/google/translate', {
         method: 'POST',
-        body: JSON.stringify({ text: text.trim(), source, target }),
+        body: JSON.stringify({ text: text.trim(), ...(source === 'auto' ? {} : { source }), target }),
       });
       setResult(response.translatedText);
       const updated = [{ text: text.trim(), result: response.translatedText, favourite: false }, ...history].slice(0, 30);
@@ -79,8 +114,18 @@ export function TranslatorScreen({ navigation }: ToolProps<'Translator'>) {
       <BrandHeader compact showBack />
       <ScreenIntro eyebrow="Travel language assistant" title="Translate clearly" description="Use Google Cloud Translation when configured, plus offline essential phrases." />
       <View style={{ flexDirection: 'row', gap: 8 }}>
-        <TextInput value={source} onChangeText={value => setSource(value.toLowerCase())} placeholder="Source (en)" placeholderTextColor={colors.secondary} autoCapitalize="none" style={{ flex: 1, height: 48, borderRadius: radii[12], borderWidth: 1, borderColor: colors.border, color: colors.text, paddingHorizontal: 14 }} />
-        <TextInput value={target} onChangeText={value => setTarget(value.toLowerCase())} placeholder="Target (es)" placeholderTextColor={colors.secondary} autoCapitalize="none" style={{ flex: 1, height: 48, borderRadius: radii[12], borderWidth: 1, borderColor: colors.border, color: colors.text, paddingHorizontal: 14 }} />
+        <Pressable accessibilityRole="button" accessibilityLabel="Choose source language" onPress={() => setLanguagePicker('source')} style={{ flex: 1, minHeight: 52, borderRadius: radii[12], borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, paddingHorizontal: 14, justifyContent: 'center' }}>
+          <Text style={{ color: colors.secondary, fontSize: 10 }}>FROM</Text>
+          <Text style={{ color: colors.text, fontWeight: '700' }}>
+            {source === 'auto' ? 'Detect automatically' : translationLanguages.find(language => language.code === source)?.name ?? 'Choose language'}
+          </Text>
+        </Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="Choose target language" onPress={() => setLanguagePicker('target')} style={{ flex: 1, minHeight: 52, borderRadius: radii[12], borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, paddingHorizontal: 14, justifyContent: 'center' }}>
+          <Text style={{ color: colors.secondary, fontSize: 10 }}>TO</Text>
+          <Text style={{ color: colors.text, fontWeight: '700' }}>
+            {translationLanguages.find(language => language.code === target)?.name ?? 'Choose language'}
+          </Text>
+        </Pressable>
       </View>
       <TextInput value={text} onChangeText={setText} placeholder="Type travel text" placeholderTextColor={colors.secondary} multiline style={{ minHeight: 110, borderRadius: radii[16], borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, color: colors.text, padding: 14 }} />
       {error ? <Text accessibilityRole="alert" style={{ color: colors.offline }}>{error}</Text> : null}
@@ -125,6 +170,42 @@ export function TranslatorScreen({ navigation }: ToolProps<'Translator'>) {
           </Pressable>
         </View>
       ))}
+      <Modal
+        visible={languagePicker !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setLanguagePicker(null)}
+      >
+        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.78)', justifyContent: 'center', padding: spacing[20] }}>
+          <View style={{ maxHeight: '80%', borderRadius: radii[24], backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, padding: spacing[20], gap: spacing[12] }}>
+            <Text style={{ color: colors.text, fontFamily: typography.heading, fontSize: 20, fontWeight: '700' }}>
+              Choose {languagePicker === 'source' ? 'source' : 'target'} language
+            </Text>
+            <ScrollView>
+              {languagePicker === 'source' ? (
+                <Pressable accessibilityRole="button" accessibilityState={{ selected: source === 'auto' }} onPress={() => {
+                  setSource('auto');
+                  setLanguagePicker(null);
+                }} style={{ minHeight: 48, justifyContent: 'center', borderBottomWidth: 1, borderBottomColor: colors.border }}>
+                  <Text style={{ color: colors.accent, fontWeight: '700' }}>Detect automatically</Text>
+                </Pressable>
+              ) : null}
+              {translationLanguages.map(language => (
+                <Pressable key={language.code} accessibilityRole="button" accessibilityState={{ selected: languagePicker === 'source' ? source === language.code : target === language.code }} onPress={() => {
+                  if (languagePicker === 'source') setSource(language.code);
+                  else setTarget(language.code);
+                  setLanguagePicker(null);
+                }} style={{ minHeight: 48, justifyContent: 'center', borderBottomWidth: 1, borderBottomColor: colors.border }}>
+                  <Text style={{ color: colors.text, fontWeight: '600' }}>{language.name}</Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+            <Pressable accessibilityRole="button" onPress={() => setLanguagePicker(null)} style={{ minHeight: 44, alignItems: 'center', justifyContent: 'center' }}>
+              <Text style={{ color: colors.accent, fontWeight: '700' }}>Cancel</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
     </ScrollView>
   );
 }

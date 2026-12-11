@@ -30,6 +30,7 @@ type PhotoHit = {
 };
 
 type VideoRendition = { url: string; width: number; height: number; thumbnail: string };
+export type PixabayVideoQuality = 'high' | 'standard' | 'low';
 type VideoHit = {
   id: number;
   pageURL: string;
@@ -110,10 +111,16 @@ export class PixabayMediaService {
     }));
   }
 
-  async searchReels(query: string, perPageValue?: string, pageValue?: string): Promise<PixabayReel[]> {
+  async searchReels(
+    query: string,
+    perPageValue?: string,
+    pageValue?: string,
+    qualityValue: PixabayVideoQuality = 'high',
+  ): Promise<PixabayReel[]> {
     const normalizedQuery = this.validateQuery(query);
     const perPage = this.parsePerPage(perPageValue, 12);
     const page = this.parsePage(pageValue);
+    const quality = this.parseVideoQuality(qualityValue);
     const cacheKey = `videos:${normalizedQuery}:${perPage}:${page}`;
     const hits = await this.cachedSearch<VideoHit>(cacheKey, () =>
       this.fetchPixabay<VideoHit>('/api/videos/', {
@@ -125,7 +132,7 @@ export class PixabayMediaService {
         page: String(page),
       }),
     );
-    const relevantHits = hits.filter(hit => this.videoRendition(hit) && this.isTravelRelated(hit.tags));
+    const relevantHits = hits.filter(hit => this.videoRendition(hit, quality) && this.isTravelRelated(hit.tags));
     const selectedHits = relevantHits.length
       ? relevantHits
       : (await this.cachedSearch<VideoHit>(`videos:travel:${perPage}:${page}`, () =>
@@ -137,11 +144,11 @@ export class PixabayMediaService {
           per_page: String(perPage),
           page: String(page),
         }),
-      )).filter(hit => this.videoRendition(hit) && this.isTravelRelated(hit.tags));
+      )).filter(hit => this.videoRendition(hit, quality) && this.isTravelRelated(hit.tags));
     await Promise.all(selectedHits.map(hit => this.persistVideoSource(hit)));
 
     return selectedHits.flatMap(hit => {
-      const rendition = this.videoRendition(hit);
+      const rendition = this.videoRendition(hit, quality);
       if (!rendition || !this.isPixabayUrl(rendition.url)) return [];
       return [{
         id: hit.id,
@@ -203,6 +210,26 @@ export class PixabayMediaService {
     await mkdir(this.cacheDirectory, { recursive: true });
     await writeFile(resolve(this.cacheDirectory, `reel-${id}.${extension}`), body);
     return { contentType, body };
+  }
+
+  async getReelSource(
+    idValue: string,
+    qualityValue: PixabayVideoQuality = 'low',
+  ): Promise<{ id: number; videoUrl: string; width: number; height: number }> {
+    const id = this.parseId(idValue);
+    const quality = this.parseVideoQuality(qualityValue);
+    let hit: VideoHit;
+    try {
+      hit = JSON.parse(await readFile(this.videoMetadataPath(id), 'utf8')) as VideoHit;
+    } catch (error) {
+      if (this.isMissingFile(error)) throw new NotFoundException('The video source is not available');
+      throw error;
+    }
+    const rendition = this.videoRendition(hit, quality);
+    if (!rendition || !this.isPixabayUrl(rendition.url)) {
+      throw new ServiceUnavailableException('The requested video quality is unavailable');
+    }
+    return { id, videoUrl: rendition.url, width: rendition.width, height: rendition.height };
   }
 
   async getHostedPhoto(idValue: string): Promise<{ contentType: string; body: Buffer }> {
@@ -304,8 +331,13 @@ export class PixabayMediaService {
     await writeFile(this.videoMetadataPath(hit.id), JSON.stringify(hit));
   }
 
-  private videoRendition(hit: VideoHit): VideoRendition | null {
-    const renditions = [hit.videos?.medium, hit.videos?.small, hit.videos?.tiny, hit.videos?.large]
+  private videoRendition(hit: VideoHit, quality: PixabayVideoQuality = 'high'): VideoRendition | null {
+    const preferredRenditions = quality === 'low'
+      ? [hit.videos?.small, hit.videos?.tiny, hit.videos?.medium, hit.videos?.large]
+      : quality === 'standard'
+        ? [hit.videos?.medium, hit.videos?.small, hit.videos?.large, hit.videos?.tiny]
+        : [hit.videos?.large, hit.videos?.medium, hit.videos?.small, hit.videos?.tiny];
+    const renditions = preferredRenditions
       .filter((rendition): rendition is VideoRendition =>
         Boolean(
           rendition &&
@@ -318,6 +350,13 @@ export class PixabayMediaService {
         ),
       );
     return renditions.find(rendition => rendition.height >= rendition.width) ?? renditions[0] ?? null;
+  }
+
+  private parseVideoQuality(value: PixabayVideoQuality): PixabayVideoQuality {
+    if (value !== 'high' && value !== 'standard' && value !== 'low') {
+      throw new BadRequestException('quality must be high, standard, or low');
+    }
+    return value;
   }
 
   private isTravelRelated(tags: string): boolean {

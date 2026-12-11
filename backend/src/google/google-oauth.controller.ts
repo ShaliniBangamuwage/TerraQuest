@@ -1,13 +1,15 @@
-import { Body, Controller, Delete, Get, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Post, Query, Req, Res, UnauthorizedException, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 import { AuthGuard, getAuthenticatedUser } from '../auth/auth.guard';
 import type { AuthenticatedUser } from '../auth/auth.types';
 import {
   GoogleConnectDto,
+  GoogleCalendarEventDto,
   GoogleDriveBackupDto,
   GoogleDriveRestoreDto,
+  GoogleGmailBookingImportDto,
   GoogleGmailPreviewDto,
   GoogleUnlinkDto,
 } from './google-oauth.dto';
@@ -32,12 +34,46 @@ export class GoogleOAuthController {
   @Get('callback')
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @ApiOperation({ summary: 'Complete Google OAuth at the fixed configured redirect URI' })
-  callback(
+  async callback(
+    @Req() request: Request,
+    @Res() response: Response,
     @Query('state') state: string,
     @Query('code') code?: string,
     @Query('error') error?: string,
   ) {
-    return this.oauth.callback(code, state, error);
+    const userAgent = request.headers['user-agent'];
+    const result = await this.oauth.callback(
+      code,
+      state,
+      error,
+      Array.isArray(userAgent) ? userAgent.join(', ') : userAgent,
+    );
+    if (typeof result === 'object' && result !== null && 'flow' in result && result.flow === 'signin') {
+      if (result.nativeClient) {
+        return response.status(200).type('html').send(
+          '<!doctype html><html><meta name="viewport" content="width=device-width,initial-scale=1"><title>TerraQuest sign-in</title><body><main><h1>Sign-in complete</h1><p>Return to TerraQuest to finish signing in.</p></main></body></html>',
+        );
+      }
+      const session = result.session;
+      if (!session) throw new UnauthorizedException('Google sign-in session is unavailable.');
+      const secure = process.env.NODE_ENV === 'production';
+      response.cookie('access_token', session.accessToken, {
+        httpOnly: true,
+        secure,
+        sameSite: 'lax',
+        path: '/api',
+        maxAge: 15 * 60 * 1000,
+      });
+      response.cookie('refresh_token', session.refreshToken, {
+        httpOnly: true,
+        secure,
+        sameSite: 'lax',
+        path: '/api/auth',
+        maxAge: Math.max(0, new Date(session.refreshExpiresAt).getTime() - Date.now()),
+      });
+      return response.redirect(303, this.oauth.webAuthOrigin());
+    }
+    return response.json(result);
   }
 
   @Get('connections')
@@ -66,6 +102,15 @@ export class GoogleOAuthController {
     return this.oauth.calendarEvents(getAuthenticatedUser(request).id);
   }
 
+  @Post('integrations/calendar/events')
+  @UseGuards(AuthGuard)
+  @ApiBearerAuth()
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @ApiOperation({ summary: 'Create one explicitly requested Google Calendar event for a selected trip' })
+  calendarEvent(@Req() request: UserRequest, @Body() dto: GoogleCalendarEventDto) {
+    return this.oauth.createCalendarEvent(getAuthenticatedUser(request).id, dto);
+  }
+
   @Post('integrations/drive/backup')
   @UseGuards(AuthGuard)
   @ApiBearerAuth()
@@ -91,5 +136,22 @@ export class GoogleOAuthController {
   @ApiOperation({ summary: 'Preview recent Gmail message metadata after explicit user consent' })
   gmailPreview(@Req() request: UserRequest, @Body() dto: GoogleGmailPreviewDto) {
     return this.oauth.gmailBookingPreview(getAuthenticatedUser(request).id, dto.consent);
+  }
+
+  @Post('integrations/gmail/booking-import')
+  @UseGuards(AuthGuard)
+  @ApiBearerAuth()
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @ApiOperation({ summary: 'Import one selected Gmail message as a user-reviewed trip booking record' })
+  gmailBookingImport(@Req() request: UserRequest, @Body() dto: GoogleGmailBookingImportDto) {
+    return this.oauth.importGmailBooking(getAuthenticatedUser(request).id, dto);
+  }
+
+  @Get('integrations/gmail/booking-records')
+  @UseGuards(AuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'List the authenticated user’s explicitly imported Gmail booking records' })
+  gmailBookingRecords(@Req() request: UserRequest) {
+    return this.oauth.listGmailBookingRecords(getAuthenticatedUser(request).id);
   }
 }

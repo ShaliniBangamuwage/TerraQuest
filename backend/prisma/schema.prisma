@@ -31,58 +31,62 @@ enum ReelInteractionType {
 }
 
 model User {
-  id              String           @id @default(uuid()) @db.Uuid
-  fullName        String           @db.VarChar(120)
-  email           String           @unique @db.VarChar(320)
-  passwordHash    String
-  createdAt       DateTime         @default(now())
-  updatedAt       DateTime         @updatedAt
-  refreshSessions RefreshSession[]
-  preferences     UserPreference?
-  favourites      Favourite[]
-  collections     Collection[]
-  conversations   AiConversation[]
-  reelImpressions ReelImpression[]
-  reelInteractions ReelInteraction[]
-  reelWatchHistory ReelWatchHistory[]
-  countryInterests UserCountryInterest[]
-  regionInterests UserRegionInterest[]
-  categoryInterests UserCategoryInterest[]
-  travelPreferences UserTravelPreference[]
-  savedReels      SavedReel[]
-  feedSessions    FeedSession[]
-  trips           Trip[]
-  expenses        Expense[]
-  savedPlaces     SavedPlace[]
-  emergencyContacts EmergencyContact[]
-  translationHistory TranslationHistory[]
-  journalEntries  TravelJournalEntry[]
-  googleConnections GoogleConnection[]
-  googleOAuthStates GoogleOAuthState[]
+  id                    String                 @id @default(uuid()) @db.Uuid
+  fullName              String                 @db.VarChar(120)
+  email                 String                 @unique @db.VarChar(320)
+  passwordHash          String
+  createdAt             DateTime               @default(now())
+  updatedAt             DateTime               @updatedAt
+  refreshSessions       RefreshSession[]
+  preferences           UserPreference?
+  favourites            Favourite[]
+  collections           Collection[]
+  conversations         AiConversation[]
+  reelImpressions       ReelImpression[]
+  reelInteractions      ReelInteraction[]
+  reelWatchHistory      ReelWatchHistory[]
+  countryInterests      UserCountryInterest[]
+  regionInterests       UserRegionInterest[]
+  categoryInterests     UserCategoryInterest[]
+  travelPreferences     UserTravelPreference[]
+  savedReels            SavedReel[]
+  feedSessions          FeedSession[]
+  trips                 Trip[]
+  expenses              Expense[]
+  savedPlaces           SavedPlace[]
+  emergencyContacts     EmergencyContact[]
+  translationHistory    TranslationHistory[]
+  journalEntries        TravelJournalEntry[]
+  googleConnections     GoogleConnection[]
+  googleIdentity        GoogleIdentity?
+  googleOAuthStates     GoogleOAuthState[]
+  googleAuthCompletions GoogleAuthCompletion[]
+  gmailBookingRecords   GmailBookingRecord[]
+  googleCalendarWrites  GoogleCalendarWrite[]
 
   @@index([createdAt])
 }
 
 model RefreshSession {
-  id         String    @id @default(uuid()) @db.Uuid
-  userId     String    @db.Uuid
-  tokenHash  String
-  expiresAt  DateTime
-  revokedAt  DateTime?
-  createdAt  DateTime  @default(now())
-  userAgent  String?   @db.VarChar(400)
-  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  tokenHash String
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+  userAgent String?   @db.VarChar(400)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, revokedAt])
   @@index([expiresAt])
 }
 
 model UserPreference {
-  userId      String   @id @db.Uuid
-  preferences Json     @default("{}")
-  personalizedRecommendations Boolean @default(true)
-  updatedAt   DateTime @updatedAt
-  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId                      String   @id @db.Uuid
+  preferences                 Json     @default("{}")
+  personalizedRecommendations Boolean  @default(true)
+  updatedAt                   DateTime @updatedAt
+  user                        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 model Favourite {
@@ -111,11 +115,11 @@ model Collection {
 }
 
 model CollectionItem {
-  collectionId  String     @db.Uuid
-  countryCode   String     @db.VarChar(3)
+  collectionId    String     @db.Uuid
+  countryCode     String     @db.VarChar(3)
   countrySnapshot Json?
-  createdAt     DateTime   @default(now())
-  collection    Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  createdAt       DateTime   @default(now())
+  collection      Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
 
   @@id([collectionId, countryCode])
   @@index([countryCode])
@@ -145,23 +149,23 @@ model AiMessage {
 }
 
 model Reel {
-  id              String               @id @default(uuid()) @db.Uuid
-  providerId      String               @unique @db.VarChar(40)
-  videoUrl        String                @unique @db.VarChar(2048)
-  thumbnailUrl    String               @db.VarChar(2048)
-  sourceUrl       String               @db.VarChar(2048)
-  creator         String               @db.VarChar(200)
-  tags            String[]             @default([])
-  countryCode     String?              @db.VarChar(3)
-  countryName     String?              @db.VarChar(100)
-  region          String?              @db.VarChar(40)
-  category        String               @db.VarChar(80)
+  id              String             @id @default(uuid()) @db.Uuid
+  providerId      String             @unique @db.VarChar(40)
+  videoUrl        String             @unique @db.VarChar(2048)
+  thumbnailUrl    String             @db.VarChar(2048)
+  sourceUrl       String             @db.VarChar(2048)
+  creator         String             @db.VarChar(200)
+  tags            String[]           @default([])
+  countryCode     String?            @db.VarChar(3)
+  countryName     String?            @db.VarChar(100)
+  region          String?            @db.VarChar(40)
+  category        String             @db.VarChar(80)
   durationSeconds Int
   width           Int
   height          Int
-  providerPage    Int                  @default(1)
-  discoveredAt    DateTime             @default(now())
-  updatedAt       DateTime             @updatedAt
+  providerPage    Int                @default(1)
+  discoveredAt    DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
   impressions     ReelImpression[]
   interactions    ReelInteraction[]
   watchHistory    ReelWatchHistory[]
@@ -188,21 +192,21 @@ model ReelImpression {
 }
 
 model ReelInteraction {
-  id                  String              @id @default(uuid()) @db.Uuid
-  userId              String              @db.Uuid
-  reelId              String?             @db.Uuid
-  event               ReelInteractionType
-  idempotencyKey      String              @db.VarChar(100)
-  countryCode         String?             @db.VarChar(3)
-  countryName         String?             @db.VarChar(100)
-  region              String?             @db.VarChar(40)
-  category            String?             @db.VarChar(80)
-  searchQuery         String?             @db.VarChar(80)
-  watchDurationMs     Int?
+  id                   String              @id @default(uuid()) @db.Uuid
+  userId               String              @db.Uuid
+  reelId               String?             @db.Uuid
+  event                ReelInteractionType
+  idempotencyKey       String              @db.VarChar(100)
+  countryCode          String?             @db.VarChar(3)
+  countryName          String?             @db.VarChar(100)
+  region               String?             @db.VarChar(40)
+  category             String?             @db.VarChar(80)
+  searchQuery          String?             @db.VarChar(80)
+  watchDurationMs      Int?
   completionPercentage Float?
-  createdAt           DateTime            @default(now())
-  user                User                @relation(fields: [userId], references: [id], onDelete: Cascade)
-  reel                Reel?               @relation(fields: [reelId], references: [id], onDelete: SetNull)
+  createdAt            DateTime            @default(now())
+  user                 User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reel                 Reel?               @relation(fields: [reelId], references: [id], onDelete: SetNull)
 
   @@unique([userId, idempotencyKey])
   @@index([userId, event, createdAt])
@@ -225,25 +229,25 @@ model ReelWatchHistory {
 }
 
 model UserCountryInterest {
-  userId           String   @db.Uuid
-  countryCode      String   @db.VarChar(3)
+  userId            String   @db.Uuid
+  countryCode       String   @db.VarChar(3)
   countryName       String?  @db.VarChar(100)
-  score            Float    @default(0)
+  score             Float    @default(0)
   lastInteractionAt DateTime @default(now())
-  updatedAt        DateTime @updatedAt
-  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  updatedAt         DateTime @updatedAt
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([userId, countryCode])
   @@index([userId, score])
 }
 
 model UserCategoryInterest {
-  userId           String   @db.Uuid
-  category         String   @db.VarChar(80)
-  score            Float    @default(0)
+  userId            String   @db.Uuid
+  category          String   @db.VarChar(80)
+  score             Float    @default(0)
   lastInteractionAt DateTime @default(now())
-  updatedAt        DateTime @updatedAt
-  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  updatedAt         DateTime @updatedAt
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([userId, category])
   @@index([userId, score])
@@ -275,33 +279,33 @@ model UserTravelPreference {
 }
 
 model SavedReel {
-  userId    String   @db.Uuid
-  reelId    String   @db.Uuid
-  savedAt   DateTime @default(now())
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  reel      Reel     @relation(fields: [reelId], references: [id], onDelete: Cascade)
+  userId  String   @db.Uuid
+  reelId  String   @db.Uuid
+  savedAt DateTime @default(now())
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reel    Reel     @relation(fields: [reelId], references: [id], onDelete: Cascade)
 
   @@id([userId, reelId])
   @@index([userId, savedAt])
 }
 
 model FeedSession {
-  id             String            @id @default(uuid()) @db.Uuid
-  userId         String            @db.Uuid
-  query          String            @db.VarChar(120)
-  queryCountryCode String?         @db.VarChar(3)
-  queryRegion    String?           @db.VarChar(40)
-  queryCategory  String?           @db.VarChar(80)
-  queryReason    String            @db.VarChar(40)
-  providerPage   Int               @default(1)
-  deliveredCount Int               @default(0)
-  isRefresh      Boolean           @default(false)
-  hasMore        Boolean           @default(true)
-  createdAt      DateTime          @default(now())
-  expiresAt      DateTime
-  user           User              @relation(fields: [userId], references: [id], onDelete: Cascade)
-  items          FeedSessionItem[]
-  impressions    ReelImpression[]
+  id               String            @id @default(uuid()) @db.Uuid
+  userId           String            @db.Uuid
+  query            String            @db.VarChar(120)
+  queryCountryCode String?           @db.VarChar(3)
+  queryRegion      String?           @db.VarChar(40)
+  queryCategory    String?           @db.VarChar(80)
+  queryReason      String            @db.VarChar(40)
+  providerPage     Int               @default(1)
+  deliveredCount   Int               @default(0)
+  isRefresh        Boolean           @default(false)
+  hasMore          Boolean           @default(true)
+  createdAt        DateTime          @default(now())
+  expiresAt        DateTime
+  user             User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items            FeedSessionItem[]
+  impressions      ReelImpression[]
 
   @@index([userId, createdAt])
   @@index([expiresAt])
@@ -322,39 +326,41 @@ model FeedSessionItem {
 }
 
 model Trip {
-  id           String   @id @default(uuid()) @db.Uuid
-  userId       String   @db.Uuid
-  clientMutationId String? @db.VarChar(64)
-  name         String   @db.VarChar(120)
-  countryCodes String[] @default([])
-  startDate    DateTime
-  endDate      DateTime
-  travellers   Int      @default(1)
-  budget       Decimal  @db.Decimal(12, 2)
-  currency     String   @db.VarChar(3)
-  accommodation Json     @default("{}")
-  transport     Json     @default("{}")
-  notes         String   @default("")
-  updatedAt     DateTime @updatedAt
-  createdAt     DateTime @default(now())
-  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  activities    TripActivity[]
-  expenses      Expense[]
+  id                   String                @id @default(uuid()) @db.Uuid
+  userId               String                @db.Uuid
+  clientMutationId     String?               @db.VarChar(64)
+  name                 String                @db.VarChar(120)
+  countryCodes         String[]              @default([])
+  startDate            DateTime
+  endDate              DateTime
+  travellers           Int                   @default(1)
+  budget               Decimal               @db.Decimal(12, 2)
+  currency             String                @db.VarChar(3)
+  accommodation        Json                  @default("{}")
+  transport            Json                  @default("{}")
+  notes                String                @default("")
+  updatedAt            DateTime              @updatedAt
+  createdAt            DateTime              @default(now())
+  user                 User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  activities           TripActivity[]
+  expenses             Expense[]
+  gmailBookingRecords  GmailBookingRecord[]
+  googleCalendarWrites GoogleCalendarWrite[]
 
-  @@index([userId, startDate])
   @@unique([userId, clientMutationId])
+  @@index([userId, startDate])
 }
 
 model TripActivity {
-  id          String   @id @default(uuid()) @db.Uuid
-  tripId      String   @db.Uuid
-  clientId    String   @db.VarChar(100)
-  day         Int
-  title       String   @db.VarChar(160)
-  completed   Boolean  @default(false)
-  position    Int      @default(0)
-  notes       String   @default("")
-  trip        Trip     @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  id        String  @id @default(uuid()) @db.Uuid
+  tripId    String  @db.Uuid
+  clientId  String  @db.VarChar(100)
+  day       Int
+  title     String  @db.VarChar(160)
+  completed Boolean @default(false)
+  position  Int     @default(0)
+  notes     String  @default("")
+  trip      Trip    @relation(fields: [tripId], references: [id], onDelete: Cascade)
 
   @@unique([tripId, position])
   @@unique([tripId, clientId])
@@ -362,38 +368,38 @@ model TripActivity {
 }
 
 model Expense {
-  id          String   @id @default(uuid()) @db.Uuid
-  userId      String   @db.Uuid
-  clientMutationId String? @db.VarChar(64)
-  tripId      String?  @db.Uuid
-  category    String   @db.VarChar(40)
-  amount      Decimal  @db.Decimal(12, 2)
-  currency    String   @db.VarChar(3)
-  description String   @db.VarChar(240)
-  spentAt     DateTime @default(now())
-  receiptUrl  String?  @db.VarChar(2048)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  trip        Trip?    @relation(fields: [tripId], references: [id], onDelete: SetNull)
+  id               String   @id @default(uuid()) @db.Uuid
+  userId           String   @db.Uuid
+  clientMutationId String?  @db.VarChar(64)
+  tripId           String?  @db.Uuid
+  category         String   @db.VarChar(40)
+  amount           Decimal  @db.Decimal(12, 2)
+  currency         String   @db.VarChar(3)
+  description      String   @db.VarChar(240)
+  spentAt          DateTime @default(now())
+  receiptUrl       String?  @db.VarChar(2048)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  trip             Trip?    @relation(fields: [tripId], references: [id], onDelete: SetNull)
 
+  @@unique([userId, clientMutationId])
   @@index([userId, spentAt])
   @@index([tripId, spentAt])
-  @@unique([userId, clientMutationId])
 }
 
 model SavedPlace {
-  id        String   @id @default(uuid()) @db.Uuid
-  userId    String   @db.Uuid
-  clientMutationId String? @db.VarChar(64)
-  name      String   @db.VarChar(160)
-  category  String   @db.VarChar(40)
-  address   String?  @db.VarChar(320)
-  latitude  Float
-  longitude Float
-  rating    Float?
-  savedAt   DateTime @default(now())
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id               String   @id @default(uuid()) @db.Uuid
+  userId           String   @db.Uuid
+  clientMutationId String?  @db.VarChar(64)
+  name             String   @db.VarChar(160)
+  category         String   @db.VarChar(40)
+  address          String?  @db.VarChar(320)
+  latitude         Float
+  longitude        Float
+  rating           Float?
+  savedAt          DateTime @default(now())
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, name, latitude, longitude])
   @@unique([userId, clientMutationId])
@@ -401,72 +407,141 @@ model SavedPlace {
 }
 
 model EmergencyContact {
-  id        String   @id @default(uuid()) @db.Uuid
-  userId    String   @db.Uuid
-  label     String   @db.VarChar(80)
-  phone     String   @db.VarChar(32)
-  createdAt DateTime @default(now())
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id               String   @id @default(uuid()) @db.Uuid
+  userId           String   @db.Uuid
+  clientMutationId String?  @db.VarChar(64)
+  label            String   @db.VarChar(80)
+  phone            String   @db.VarChar(32)
+  createdAt        DateTime @default(now())
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  @@unique([userId, clientMutationId])
   @@index([userId])
 }
 
 model TranslationHistory {
-  id         String   @id @default(uuid()) @db.Uuid
-  userId     String   @db.Uuid
-  sourceLanguage String @db.VarChar(16)
-  targetLanguage String @db.VarChar(16)
-  sourceText String   @db.VarChar(2000)
-  translatedText String @db.VarChar(4000)
-  createdAt  DateTime @default(now())
-  favourite  Boolean  @default(false)
-  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id             String   @id @default(uuid()) @db.Uuid
+  userId         String   @db.Uuid
+  sourceLanguage String   @db.VarChar(16)
+  targetLanguage String   @db.VarChar(16)
+  sourceText     String   @db.VarChar(2000)
+  translatedText String   @db.VarChar(4000)
+  createdAt      DateTime @default(now())
+  favourite      Boolean  @default(false)
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, createdAt])
 }
 
 model TravelJournalEntry {
-  id        String   @id @default(uuid()) @db.Uuid
-  userId    String   @db.Uuid
-  title     String   @db.VarChar(160)
-  body      String
-  countryCode String? @db.VarChar(3)
-  latitude  Float?
-  longitude Float?
-  visitedAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id               String   @id @default(uuid()) @db.Uuid
+  userId           String   @db.Uuid
+  clientMutationId String?  @db.VarChar(64)
+  title            String   @db.VarChar(160)
+  body             String
+  countryCode      String?  @db.VarChar(3)
+  latitude         Float?
+  longitude        Float?
+  visitedAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  @@unique([userId, clientMutationId])
   @@index([userId, visitedAt])
 }
 
 model GoogleConnection {
-  id              String   @id @default(uuid()) @db.Uuid
-  userId          String   @db.Uuid
-  integration     String   @db.VarChar(16)
-  googleSub       String   @db.VarChar(255)
-  googleEmail     String   @db.VarChar(320)
-  scopes          String[] @default([])
+  id                    String   @id @default(uuid()) @db.Uuid
+  userId                String   @db.Uuid
+  integration           String   @db.VarChar(16)
+  googleSub             String   @db.VarChar(255)
+  googleEmail           String   @db.VarChar(320)
+  scopes                String[] @default([])
   encryptedAccessToken  String
   encryptedRefreshToken String?
   accessTokenExpiresAt  DateTime
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
-  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+  user                  User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, integration])
   @@index([userId, googleSub])
 }
 
+model GoogleIdentity {
+  googleSub   String   @id @db.VarChar(255)
+  userId      String   @unique @db.Uuid
+  googleEmail String   @db.VarChar(320)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([googleEmail])
+}
+
 model GoogleOAuthState {
-  stateHash          String   @id @db.Char(64)
-  userId             String   @db.Uuid
-  integration        String   @db.VarChar(16)
-  encryptedVerifier  String
-  expiresAt          DateTime
-  createdAt          DateTime @default(now())
-  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  stateHash         String   @id @db.Char(64)
+  userId            String?  @db.Uuid
+  integration       String?  @db.VarChar(16)
+  flow              String   @default("link") @db.VarChar(16)
+  nativeClient      Boolean  @default(false)
+  encryptedVerifier String
+  encryptedNonce    String?
+  completionHash    String?  @db.Char(64)
+  expiresAt         DateTime
+  createdAt         DateTime @default(now())
+  user              User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([expiresAt])
   @@index([userId, createdAt])
+}
+
+model GoogleAuthCompletion {
+  tokenHash        String   @id @db.Char(64)
+  encryptedPayload String
+  expiresAt        DateTime
+  createdAt        DateTime @default(now())
+  userId           String   @db.Uuid
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+  @@index([userId, createdAt])
+}
+
+model GoogleCalendarWrite {
+  id             String   @id @default(uuid()) @db.Uuid
+  userId         String   @db.Uuid
+  tripId         String   @db.Uuid
+  idempotencyKey String   @db.VarChar(64)
+  requestHash    String   @db.Char(64)
+  googleEventId  String   @db.VarChar(128)
+  summary        String   @db.VarChar(160)
+  startAt        DateTime
+  endAt          DateTime
+  location       String?  @db.VarChar(300)
+  createdAt      DateTime @default(now())
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  trip           Trip     @relation(fields: [tripId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, idempotencyKey])
+  @@unique([userId, googleEventId])
+  @@index([tripId, startAt])
+}
+
+model GmailBookingRecord {
+  id             String   @id @default(uuid()) @db.Uuid
+  userId         String   @db.Uuid
+  tripId         String   @db.Uuid
+  gmailMessageId String   @db.VarChar(256)
+  subject        String   @db.VarChar(500)
+  from           String   @db.VarChar(500)
+  messageDate    String   @db.VarChar(100)
+  snippet        String   @db.VarChar(1000)
+  reviewedAt     DateTime @default(now())
+  createdAt      DateTime @default(now())
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  trip           Trip     @relation(fields: [tripId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, gmailMessageId])
+  @@index([userId, tripId, reviewedAt])
 }

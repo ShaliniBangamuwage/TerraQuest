@@ -26,12 +26,14 @@ export class MediaController {
   @ApiQuery({ name: 'query', required: false })
   @ApiQuery({ name: 'perPage', required: false })
   @ApiQuery({ name: 'page', required: false })
+  @ApiQuery({ name: 'quality', required: false, enum: ['high', 'standard', 'low'] })
   reels(
     @Query('query') query = 'island waterfall',
     @Query('perPage') perPage?: string,
     @Query('page') page?: string,
+    @Query('quality') quality: 'high' | 'standard' | 'low' = 'high',
   ) {
-    return this.media.searchReels(query, perPage, page);
+    return this.media.searchReels(query, perPage, page, quality);
   }
 
   @Get('soundtracks')
@@ -52,6 +54,17 @@ export class MediaController {
       .type(image.contentType)
       .set('X-Content-Type-Options', 'nosniff')
       .send(image.body);
+  }
+
+  @Get('reels/:id/source')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @ApiOperation({ summary: 'Select a lower-bandwidth rendition of a discovered Pixabay reel' })
+  @ApiQuery({ name: 'quality', required: false, enum: ['high', 'standard', 'low'] })
+  reelSource(
+    @Param('id') id: string,
+    @Query('quality') quality: 'high' | 'standard' | 'low' = 'low',
+  ) {
+    return this.media.getReelSource(id, quality);
   }
 
   @Get('photos/:id/asset')

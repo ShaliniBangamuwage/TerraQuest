@@ -72,15 +72,15 @@ Google place bookmarks persist only the exempt Place ID. Place names, addresses,
 
 **Verify:** translate text in the Language Assistant while signed in. If the key is absent or the service fails, TerraQuest reports the provider error and still offers the English offline phrase set. See [Cloud Translation pricing](https://cloud.google.com/translate/pricing).
 
-## 4. Google OAuth, Calendar, Drive, and optional Gmail
+## 4. Google sign-in, Calendar, Drive, and optional Gmail
 
-**Optional. The Google OAuth client and APIs are free at the default Google Workspace Standard Tier quotas. Google currently documents 5,000 REST requests per day, per project, per product; higher limits require a Scaled Tier project and billing. Gmail access is optional and requires additional OAuth review/consent.**
+**Optional. Google sign-in and service linking use the same backend-managed authorization-code callback. Gmail is optional and requires additional OAuth review/consent.**
 
 1. In [Google Cloud Console](https://console.cloud.google.com/), select the project that owns the OAuth client.
 2. Open **APIs & Services → Library** and enable only the APIs used:
-   - **Google Calendar API** (`calendar-json.googleapis.com`)
+   - **Google Calendar API** (`calendar-json.googleapis.com`) for reading events and explicitly creating selected trip events
    - **Google Drive API** (`drive.googleapis.com`)
-   - **Gmail API** (`gmail.googleapis.com`) only if you choose the optional booking preview
+   - **Gmail API** (`gmail.googleapis.com`) only if you choose the optional booking preview/import
 3. Open **Google Auth Platform → Branding** and configure the app name, support email, and developer contact. Under **Audience**, choose **External** for personal Google accounts and add your account under **Test users** while the app is in testing. Publishing/verification may be required for production or sensitive scopes.
 4. Open **Google Auth Platform → Clients → Create client → Web application**. Add the exact backend callback URL to **Authorized redirect URIs**:
 
@@ -88,30 +88,34 @@ Google place bookmarks persist only the exempt Place ID. Place names, addresses,
    http://localhost:3000/api/google/oauth/callback
    ```
 
-   This loopback URI is for local web testing only. For a real phone flow, use the public HTTPS backend origin instead:
+   This loopback URI is for local testing only. For a real deployment, register the public HTTPS backend callback instead:
 
    ```text
    https://<PUBLIC-API-HOST>/api/google/oauth/callback
    ```
 
-   Set `GOOGLE_OAUTH_REDIRECT_URI` to that same complete URI. Do not add a wildcard or accept a redirect supplied by the app. The configured URI must match Google's client and the backend exactly.
-5. Copy the Web client ID and secret into `GOOGLE_OAUTH_CLIENT_ID` and `GOOGLE_OAUTH_CLIENT_SECRET`. The current integration uses the backend Web client for browser-based linking from Expo Go, Expo Web and native apps. No Android or iOS OAuth client is used by this flow.
-6. Generate the backend token-encryption key without printing or committing it. For example, in a shell with OpenSSL:
+   Set `GOOGLE_OAUTH_REDIRECT_URI` to the same complete URI. This one exact API callback is used by linking and sign-in; it must match Google's client exactly. No client-supplied callback URL, redirect, or OAuth state is accepted.
+5. Copy the Web client ID and secret into `GOOGLE_OAUTH_CLIENT_ID` and `GOOGLE_OAUTH_CLIENT_SECRET`. The backend handles the authorization code, state, PKCE verifier, OIDC nonce, token exchange and identity validation. Expo Go/native sign-in returns TerraQuest's normal access/refresh-token response through a short-lived single-use completion handle; web sign-in sets the existing HttpOnly session cookies and redirects only to `GOOGLE_AUTH_WEB_ORIGIN`.
+6. For Expo Web sign-in, set `GOOGLE_AUTH_WEB_ORIGIN` to the exact origin of the TerraQuest web app, without a path, query, or trailing slash (for example `https://app.example.test`). For local web testing, use the local app origin such as `http://localhost:8081`. The backend never accepts a return origin from a request. Native sign-in does not use this variable.
+7. Generate the backend token-encryption key without printing or committing it. For example, in a shell with OpenSSL:
 
    ```powershell
    openssl rand -hex 32
    ```
 
    Store the resulting 64-character hex string in `GOOGLE_TOKEN_ENCRYPTION_KEY` in `backend\.env`. Keep a secure backup; losing it makes stored OAuth tokens unreadable. Restart the backend after editing environment variables.
-7. Keep authorization incremental. The current backend flow uses one **Web application** OAuth client and requests only the scopes needed for the selected service:
-   - Account identity for linking: `openid email`
-   - Calendar read-only access: `https://www.googleapis.com/auth/calendar.events.readonly`
+8. Keep authorization incremental. The backend uses one **Web application** OAuth client and requests only the scopes needed for the selected operation:
+   - Sign-in identity: `openid email`; the backend validates Google ID-token audience, issuer, expiry, email verification, and the server-generated OIDC nonce.
+   - Account identity for authenticated Google service linking: `openid email`
+   - Calendar event read/write: `https://www.googleapis.com/auth/calendar.events`. Calendar read is limited by the app to the primary calendar, upcoming 90 days and 50 events; event creation happens only after the user selects a trip and confirms a validated event form. Writes use a server-enforced idempotency key. This is not two-way synchronization.
    - Private Drive app data: `https://www.googleapis.com/auth/drive.appdata`
-   - Optional Gmail read-only preview: `https://www.googleapis.com/auth/gmail.readonly`
+   - Optional Gmail read-only preview/import: `https://www.googleapis.com/auth/gmail.readonly`
 
-Only `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `GOOGLE_OAUTH_REDIRECT_URI`, and `GOOGLE_TOKEN_ENCRYPTION_KEY` are used by this backend OAuth flow. `GOOGLE_WEB_CLIENT_ID`, `GOOGLE_ANDROID_CLIENT_ID`, and `GOOGLE_IOS_CLIENT_ID` are not used. Google Sign-In as an alternative to TerraQuest account login is not implemented.
+The OAuth environment names are `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `GOOGLE_OAUTH_REDIRECT_URI`, `GOOGLE_AUTH_WEB_ORIGIN` (web sign-in only), and `GOOGLE_TOKEN_ENCRYPTION_KEY`. `GOOGLE_WEB_CLIENT_ID`, `GOOGLE_ANDROID_CLIENT_ID`, and `GOOGLE_IOS_CLIENT_ID` are not used. Google sign-in never associates an existing TerraQuest account by matching email: if the email already belongs to an unlinked account, sign in with that account and explicitly link Google from integrations.
 
-**Verify:** sign in to TerraQuest, open **Profile → Google integrations**, and connect one service at a time. The consent callback returns to the fixed API URL; return to the app and refresh connection status. Calendar is read-only and loads up to 50 events over the next 90 days. Drive backup/restore is user-confirmed; restore requires the backup file ID and adds copies. Gmail is an optional, one-time preview of up to 10 matching message headers/snippets; it does not import or store bookings. Unlink and re-link to verify token revocation/status. Do not enable Gmail unless you want to grant read-only mailbox access. Calendar `.ics` and external flight/hotel links do not require Google OAuth.
+**Verify:** sign in with Google using a browser to exercise the server callback; native token delivery and web cookies follow the existing session conventions. The **Profile → Google integrations** screen can explicitly connect/unlink each service. Calendar event creation requires a selected trip, title, timezone-bearing timestamps and an idempotency key; read remains limited to upcoming events and no two-way sync is claimed. Drive backup/restore remains user-confirmed; restore requires the backup file ID and adds copies. Gmail preview requires consent; importing additionally requires selecting one message and one trip and affirming a second consent. The saved booking record contains only the reviewed message headers/snippet and trip association; TerraQuest does not parse or infer booking facts. Gmail metadata records are private and can be reviewed in the integrations screen. Do not enable Gmail unless you want to grant read-only mailbox access. Calendar `.ics` and external flight/hotel links do not require Google OAuth.
+
+The migration `backend\prisma\migrations\20261211_google_auth_calendar_bookings` adds the Google identity map, short-lived native sign-in completion records, idempotent Calendar writes and user-reviewed Gmail booking metadata. Apply it with `npm --prefix backend run db:migrate` before using these features.
 
 ## 5. Optional CC0 reel soundtracks
 

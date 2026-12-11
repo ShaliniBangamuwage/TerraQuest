@@ -2,6 +2,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { authenticatedJson } from './api/backendApi';
 import {
   deleteExpense,
+  deleteEmergencyContact,
+  deleteJournalEntry,
   deleteDestinationPack,
   deleteTrip,
   enqueueMutation,
@@ -10,14 +12,19 @@ import {
   readMutationQueue,
   listDestinationPacks,
   listExpenses,
+  listEmergencyContacts,
+  listJournalEntries,
   listSavedPlaces,
   listTrips,
   saveDestinationPack,
   saveExchangeRateSnapshot,
   saveExpense,
+  saveEmergencyContact,
+  saveJournalEntry,
   saveLastKnownLocation,
   savePlace,
   saveTrip,
+  syncAccountTravelRecords,
   syncMutationQueue,
   updateExpense,
   type DestinationPack,
@@ -56,7 +63,8 @@ jest.mock('./repositories/travelRepository', () => {
 describe('offline travel persistence', () => {
   beforeEach(async () => {
     await AsyncStorage.clear();
-    jest.mocked(authenticatedJson).mockClear();
+    jest.mocked(authenticatedJson).mockReset();
+    jest.mocked(authenticatedJson).mockImplementation(async <T>() => ({ id: 'remote-expense' } as T));
   });
 
   it('creates, edits and persists trips across a restart-style reload', async () => {
@@ -203,6 +211,128 @@ describe('offline travel persistence', () => {
     expect(requestOptions?.method).toBe('POST');
     const body = typeof requestOptions?.body === 'string' ? requestOptions.body : '{}';
     expect(JSON.parse(body)).toMatchObject({ tripId: remoteTripId });
+  });
+
+  it('keeps new emergency contacts and journal entries locally available when sync is offline', async () => {
+    jest.mocked(authenticatedJson).mockRejectedValue(new Error('Network unavailable'));
+
+    await saveEmergencyContact('account-offline', {
+      id: 'local-contact-1',
+      label: 'Home',
+      phone: '+1 555 0100',
+    });
+    await saveJournalEntry('account-offline', {
+      id: 'local-entry-1',
+      title: 'Field note',
+      body: 'Saved without a connection.',
+      visitedAt: '2026-12-11T12:00:00.000Z',
+    });
+
+    expect(await listEmergencyContacts('account-offline')).toMatchObject([
+      { id: 'local-contact-1', label: 'Home', phone: '+1 555 0100' },
+    ]);
+    expect(await listJournalEntries('account-offline')).toMatchObject([
+      { id: 'local-entry-1', body: 'Saved without a connection.' },
+    ]);
+    expect(await listEmergencyContacts('another-account')).toEqual([]);
+    expect(await listJournalEntries('another-account')).toEqual([]);
+    expect(await readMutationQueue('account-offline')).toEqual(expect.arrayContaining([
+      expect.objectContaining({ entity: 'emergency-contact', operation: 'upsert', attempts: 1 }),
+      expect.objectContaining({ entity: 'journal-entry', operation: 'upsert', attempts: 1 }),
+    ]));
+
+    jest.mocked(authenticatedJson).mockImplementation(async <T>() => ({ id: 'remote-after-reconnect' } as T));
+    await syncMutationQueue('account-offline', true);
+    expect(await readMutationQueue('account-offline')).toEqual([]);
+    expect((await listEmergencyContacts('account-offline'))[0]?.remoteId).toBe('remote-after-reconnect');
+    expect((await listJournalEntries('account-offline'))[0]?.remoteId).toBe('remote-after-reconnect');
+  });
+
+  it('reconciles server IDs for contact and journal create, update and delete mutations', async () => {
+    await saveEmergencyContact('account-1', {
+      id: 'local-contact-2',
+      label: 'Home',
+      phone: '+1 555 0100',
+    });
+    let contacts = await listEmergencyContacts('account-1');
+    expect(contacts[0]?.remoteId).toBe('remote-expense');
+
+    await saveEmergencyContact('account-1', {
+      id: 'local-contact-2',
+      label: 'Updated home',
+      phone: '+1 555 0101',
+    });
+    await saveJournalEntry('account-1', {
+      id: 'local-entry-2',
+      title: 'First note',
+      body: 'First body',
+      visitedAt: '2026-12-11T12:00:00.000Z',
+    });
+    await saveJournalEntry('account-1', {
+      id: 'local-entry-2',
+      title: 'Updated note',
+      body: 'Updated body',
+      visitedAt: '2026-12-11T13:00:00.000Z',
+    });
+
+    expect(jest.mocked(authenticatedJson).mock.calls.map(([path, options]) => [path, options?.method])).toEqual([
+      ['/travel/emergency-contacts', 'POST'],
+      ['/travel/emergency-contacts/remote-expense', 'PATCH'],
+      ['/travel/journal-entries', 'POST'],
+      ['/travel/journal-entries/remote-expense', 'PATCH'],
+    ]);
+    expect((await listJournalEntries('account-1'))[0]?.remoteId).toBe('remote-expense');
+
+    await deleteEmergencyContact('account-1', 'local-contact-2');
+    await deleteJournalEntry('account-1', 'local-entry-2');
+    expect(jest.mocked(authenticatedJson).mock.calls.slice(-2).map(([path, options]) => [path, options?.method])).toEqual([
+      ['/travel/emergency-contacts/remote-expense', 'DELETE'],
+      ['/travel/journal-entries/remote-expense', 'DELETE'],
+    ]);
+    expect(await listEmergencyContacts('account-1')).toEqual([]);
+    expect(await listJournalEntries('account-1')).toEqual([]);
+    expect(await readMutationQueue('account-1')).toEqual([]);
+  });
+
+  it('hydrates remote account records without persisting journal coordinates', async () => {
+    jest.mocked(authenticatedJson).mockImplementation(async <T>(path: string) => {
+      if (path === '/travel/emergency-contacts') {
+        return [{
+          id: 'remote-contact-3',
+          clientMutationId: 'local-contact-3',
+          label: 'Trusted person',
+          phone: '+1 555 0102',
+        }] as T;
+      }
+      if (path === '/travel/journal-entries') {
+        return [{
+          id: 'remote-entry-3',
+          clientMutationId: 'local-entry-3',
+          title: 'Remote note',
+          body: 'Synced from another device.',
+          visitedAt: '2026-12-11T14:00:00.000Z',
+          latitude: 35.6,
+          longitude: 139.6,
+        }] as T;
+      }
+      return { id: 'remote-id' } as T;
+    });
+
+    await syncAccountTravelRecords('account-1', true);
+
+    expect(await listEmergencyContacts('account-1')).toEqual([{
+      id: 'local-contact-3',
+      remoteId: 'remote-contact-3',
+      label: 'Trusted person',
+      phone: '+1 555 0102',
+    }]);
+    expect(await listJournalEntries('account-1')).toEqual([{
+      id: 'local-entry-3',
+      remoteId: 'remote-entry-3',
+      title: 'Remote note',
+      body: 'Synced from another device.',
+      visitedAt: '2026-12-11T14:00:00.000Z',
+    }]);
   });
 
   it('stores Google Place IDs only and sanitizes previously cached provider details', async () => {

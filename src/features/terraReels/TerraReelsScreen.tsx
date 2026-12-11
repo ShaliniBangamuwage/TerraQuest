@@ -34,7 +34,7 @@ import {
   type ReelEvent,
 } from '../../services/api/reels';
 import { searchLicensedSoundtracks, type LicensedSoundtrack } from '../../services/api/licensedAudio';
-import { getPixabayReels, type PixabayReel } from '../../services/api/pixabayMedia';
+import { getPixabayReelSource, getPixabayReels, type PixabayReel } from '../../services/api/pixabayMedia';
 import { takeUnseenReels } from './reelFeedUtils';
 import { useTheme } from '../../theme/ThemeProvider';
 import { useTerraMindAssistant } from '../terraMind/TerraMindAssistantContext';
@@ -82,12 +82,18 @@ function asFallbackReel(item: PixabayReel): PersonalizedReel {
   };
 }
 
+function getPixabayId(providerId: string): string | null {
+  const id = providerId.startsWith('pixabay-') ? providerId.slice('pixabay-'.length) : providerId;
+  return /^\d+$/.test(id) ? id : null;
+}
+
 function ReelVideo({
   reel,
   muted,
   paused,
   active,
   preloadOnly = false,
+  weakNetwork = false,
   onPlayback,
   onWatchProgress,
   onComplete,
@@ -100,6 +106,7 @@ function ReelVideo({
   paused: boolean;
   active: boolean;
   preloadOnly?: boolean;
+  weakNetwork?: boolean;
   onPlayback: (value: PlaybackUpdate) => void;
   onWatchProgress: (watchedMs: number, percentage: number) => void;
   onComplete: (watchedMs: number, percentage: number) => void;
@@ -111,8 +118,8 @@ function ReelVideo({
     videoPlayer.loop = true;
     videoPlayer.muted = preloadOnly || muted;
     videoPlayer.bufferOptions = {
-      preferredForwardBufferDuration: preloadOnly ? 2 : 8,
-      minBufferForPlayback: preloadOnly ? 1 : 2,
+      preferredForwardBufferDuration: preloadOnly ? 2 : weakNetwork ? 15 : 8,
+      minBufferForPlayback: preloadOnly ? 1 : weakNetwork ? 5 : 2,
       waitsToMinimizeStalling: true,
     };
     if (active && !paused) videoPlayer.play();
@@ -145,6 +152,16 @@ function ReelVideo({
   }, [muted, player, preloadOnly]);
 
   useEffect(() => {
+    // expo-video exposes buffering policy as a mutable player property.
+    // eslint-disable-next-line react-hooks/immutability
+    player.bufferOptions = {
+      preferredForwardBufferDuration: preloadOnly ? 2 : weakNetwork ? 15 : 8,
+      minBufferForPlayback: preloadOnly ? 1 : weakNetwork ? 5 : 2,
+      waitsToMinimizeStalling: true,
+    };
+  }, [player, preloadOnly, weakNetwork]);
+
+  useEffect(() => {
     const subscription = AppState.addEventListener('change', state => {
       if (state !== 'active') player.pause();
       else if (active && !paused) player.play();
@@ -158,13 +175,27 @@ function ReelVideo({
   }, [active, player, paused]);
 
   useEffect(() => {
+    let loadingTimeout: ReturnType<typeof setTimeout> | null = null;
     const subscription = player.addListener('statusChange', ({ status }) => {
       if (!active) return;
       callbacks.current.onLoadingChange(status === 'loading');
+      if (status === 'loading' && !preloadOnly && !loadingTimeout) {
+        loadingTimeout = setTimeout(() => {
+          loadingTimeout = null;
+          player.pause();
+          callbacks.current.onPlaybackError();
+        }, 30_000);
+      } else if (status !== 'loading' && loadingTimeout) {
+        clearTimeout(loadingTimeout);
+        loadingTimeout = null;
+      }
       if (status === 'error') callbacks.current.onPlaybackError();
     });
-    return () => subscription.remove();
-  }, [active, player]);
+    return () => {
+      subscription.remove();
+      if (loadingTimeout) clearTimeout(loadingTimeout);
+    };
+  }, [active, player, preloadOnly]);
 
   useEffect(() => {
     if (!active) return;
@@ -279,6 +310,8 @@ export function TerraReelsScreen({ navigation }: Props) {
   const [playbackLoading, setPlaybackLoading] = useState(true);
   const [playbackErrorProviderId, setPlaybackErrorProviderId] = useState<string | null>(null);
   const [online, setOnline] = useState(true);
+  const [networkType, setNetworkType] = useState<Network.NetworkStateType>(Network.NetworkStateType.UNKNOWN);
+  const [lowerQualityAttempted, setLowerQualityAttempted] = useState<string[]>([]);
   const [progress, setProgress] = useState(0);
   const [liked, setLiked] = useState<string[]>([]);
   const [saved, setSaved] = useState<string[]>([]);
@@ -291,9 +324,11 @@ export function TerraReelsScreen({ navigation }: Props) {
     ? soundtrackSelection?.soundtrack ?? null
     : null;
   const playbackError = playbackErrorProviderId === reel?.providerId;
+  const pixabayId = reel ? getPixabayId(reel.providerId) : null;
   const likedRef = useRef(liked);
   const savedRef = useRef(saved);
   const onlineRef = useRef(online);
+  const networkTypeRef = useRef(networkType);
   const sessionIdRef = useRef<string | null>(null);
   const interactionKey = `${ACTION_PREFIX}${userId}`;
   const feedCacheKey = `${FEED_PREFIX}${userId}`;
@@ -365,7 +400,13 @@ export function TerraReelsScreen({ navigation }: Props) {
       const query = DISCOVERY_QUERIES[rotation % DISCOVERY_QUERIES.length];
       if (!query) continue;
       const page = Math.floor(rotation / DISCOVERY_QUERIES.length) + 1;
-      const result = await getPixabayReels(query, 12, page);
+      const currentNetworkType = networkTypeRef.current;
+      const quality = currentNetworkType === Network.NetworkStateType.CELLULAR
+        ? 'low'
+        : currentNetworkType === Network.NetworkStateType.WIFI || currentNetworkType === Network.NetworkStateType.ETHERNET
+          ? 'high'
+          : 'standard';
+      const result = await getPixabayReels(query, 12, page, quality);
       if (result.length) {
         fallbackRotationRef.current = rotation + 1;
         return result.map(asFallbackReel);
@@ -504,7 +545,14 @@ export function TerraReelsScreen({ navigation }: Props) {
       .catch(() => { if (active) setError('Saved reel actions could not be restored.'); });
 
     void Network.getNetworkStateAsync()
-      .then(state => { if (active) setOnline(Boolean(state.isConnected && state.isInternetReachable !== false)); })
+      .then(state => {
+        if (active) {
+          const type = state.type ?? Network.NetworkStateType.UNKNOWN;
+          networkTypeRef.current = type;
+          setNetworkType(type);
+          setOnline(Boolean(state.isConnected && state.isInternetReachable !== false));
+        }
+      })
       .catch(() => { if (active) setOnline(true); });
 
     void Promise.resolve().then(() => loadFirstPage())
@@ -549,6 +597,9 @@ export function TerraReelsScreen({ navigation }: Props) {
       const wasOnline = onlineRef.current;
       const connected = Boolean(state.isConnected && state.isInternetReachable !== false);
       if (!connected) setSoundtrackSelection(null);
+      const type = state.type ?? Network.NetworkStateType.UNKNOWN;
+      networkTypeRef.current = type;
+      setNetworkType(type);
       setOnline(connected);
       if (!wasOnline && connected) {
         void syncQueuedReelEvents(userId)
@@ -652,6 +703,28 @@ export function TerraReelsScreen({ navigation }: Props) {
       void sendEvents([makeEvent('SHARE', item)]);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'This video could not be shared.');
+    }
+  }
+
+  async function retryAtLowerQuality(item: PersonalizedReel) {
+    if (!online || lowerQualityAttempted.includes(item.providerId)) return;
+    const id = getPixabayId(item.providerId);
+    if (!id) return;
+    setLowerQualityAttempted(current => [...current, item.providerId]);
+    setPlaybackErrorProviderId(null);
+    setPlaybackLoading(true);
+    try {
+      const source = await getPixabayReelSource(id, 'low');
+      if (source.videoUrl === item.videoUrl) {
+        throw new Error('A lower-bandwidth video rendition is not available for this reel.');
+      }
+      setReels(current => current.map(candidate => candidate.providerId === item.providerId
+        ? { ...candidate, videoUrl: source.videoUrl, width: source.width, height: source.height }
+        : candidate));
+    } catch (cause) {
+      setPlaybackLoading(false);
+      setPlaybackErrorProviderId(item.providerId);
+      setError(cause instanceof Error ? cause.message : 'The lower-bandwidth video could not be loaded.');
     }
   }
 
@@ -797,11 +870,12 @@ export function TerraReelsScreen({ navigation }: Props) {
             <>
               {online && focused ? (
                 <ReelVideo
-                  key={reel.providerId}
+                  key={`${reel.providerId}:${reel.videoUrl}`}
                   reel={reel}
                   muted={muted || Boolean(soundtrack)}
                   paused={paused || !focused}
                   active={focused}
+                  weakNetwork={networkType !== Network.NetworkStateType.WIFI && networkType !== Network.NetworkStateType.ETHERNET}
                   onPlayback={update => handlePlayback(update, reel)}
                   onLoadingChange={setPlaybackLoading}
                   onPlaybackError={() => {
@@ -830,7 +904,8 @@ export function TerraReelsScreen({ navigation }: Props) {
                   onReplay={() => void sendEvents([makeEvent('REPLAY', reel)])}
                 />
               ) : null}
-              {online && focused && nextReel ? (
+              {online && focused && nextReel &&
+              (networkType === Network.NetworkStateType.WIFI || networkType === Network.NetworkStateType.ETHERNET) ? (
                 <ReelVideo
                   key={nextReel.providerId}
                   reel={nextReel}
@@ -838,6 +913,7 @@ export function TerraReelsScreen({ navigation }: Props) {
                   paused
                   active={false}
                   preloadOnly
+                  weakNetwork={false}
                   onPlayback={() => undefined}
                   onLoadingChange={() => undefined}
                   onPlaybackError={() => undefined}
@@ -873,6 +949,11 @@ export function TerraReelsScreen({ navigation }: Props) {
               {online && playbackError ? (
                 <View style={{ position: 'absolute', top: 0, right: 64, bottom: 0, left: 12, alignItems: 'center', justifyContent: 'center', gap: spacing[12] }}>
                   <Text style={{ color: '#FFFFFF', textAlign: 'center' }}>This reel is unavailable on the current connection.</Text>
+                  {pixabayId && !lowerQualityAttempted.includes(reel.providerId) ? (
+                    <Pressable accessibilityRole="button" onPress={() => void retryAtLowerQuality(reel)} style={{ minHeight: 44, paddingHorizontal: spacing[16], borderRadius: radii[14], backgroundColor: colors.accent, justifyContent: 'center' }}>
+                      <Text style={{ color: colors.onAccent, fontWeight: '700' }}>Retry with lower bandwidth</Text>
+                    </Pressable>
+                  ) : null}
                   <Pressable accessibilityRole="button" onPress={() => {
                     if (index < reels.length - 1) navigateToReel(index + 1);
                     else if (hasMore) void loadNextPage();

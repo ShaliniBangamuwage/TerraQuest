@@ -1,7 +1,16 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import type { CreateExpenseDto, CreateSavedPlaceDto, CreateTripDto, TripActivityDto } from './travel.dto';
+import type {
+  CreateEmergencyContactDto,
+  CreateExpenseDto,
+  CreateSavedPlaceDto,
+  CreateTravelJournalEntryDto,
+  CreateTripDto,
+  TripActivityDto,
+  UpdateEmergencyContactDto,
+  UpdateTravelJournalEntryDto,
+} from './travel.dto';
 
 function activityData(activity: TripActivityDto, position: number) {
   return {
@@ -246,6 +255,84 @@ export class TravelService {
   async deleteSavedPlaceByClientMutationId(userId: string, clientMutationId: string) {
     this.validateClientMutationId(clientMutationId);
     await this.prisma.savedPlace.deleteMany({ where: { userId, clientMutationId } });
+    return { success: true };
+  }
+
+  listEmergencyContacts(userId: string) {
+    return this.prisma.emergencyContact.findMany({
+      where: { userId },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  createEmergencyContact(userId: string, dto: CreateEmergencyContactDto) {
+    this.validateClientMutationId(dto.clientMutationId);
+    const data = { label: dto.label.trim(), phone: dto.phone.trim() };
+    return this.prisma.emergencyContact.upsert({
+      where: { userId_clientMutationId: { userId, clientMutationId: dto.clientMutationId } },
+      create: { userId, clientMutationId: dto.clientMutationId, ...data },
+      update: data,
+    });
+  }
+
+  async updateEmergencyContact(userId: string, id: string, dto: UpdateEmergencyContactDto) {
+    const contact = await this.prisma.emergencyContact.findFirst({ where: { id, userId }, select: { id: true } });
+    if (!contact) throw new NotFoundException('Emergency contact is unavailable');
+    return this.prisma.emergencyContact.update({
+      where: { id },
+      data: { label: dto.label.trim(), phone: dto.phone.trim() },
+    });
+  }
+
+  async deleteEmergencyContact(userId: string, id: string) {
+    await this.prisma.emergencyContact.deleteMany({ where: { id, userId } });
+    return { success: true };
+  }
+
+  async deleteEmergencyContactByClientMutationId(userId: string, clientMutationId: string) {
+    this.validateClientMutationId(clientMutationId);
+    await this.prisma.emergencyContact.deleteMany({ where: { userId, clientMutationId } });
+    return { success: true };
+  }
+
+  listJournalEntries(userId: string) {
+    return this.prisma.travelJournalEntry.findMany({
+      where: { userId },
+      orderBy: [{ visitedAt: 'desc' }, { updatedAt: 'desc' }],
+    });
+  }
+
+  createJournalEntry(userId: string, dto: CreateTravelJournalEntryDto) {
+    this.validateClientMutationId(dto.clientMutationId);
+    const data = {
+      title: dto.title.trim(),
+      body: dto.body.trim(),
+      visitedAt: new Date(dto.visitedAt),
+    };
+    return this.prisma.travelJournalEntry.upsert({
+      where: { userId_clientMutationId: { userId, clientMutationId: dto.clientMutationId } },
+      create: { userId, clientMutationId: dto.clientMutationId, ...data },
+      update: data,
+    });
+  }
+
+  async updateJournalEntry(userId: string, id: string, dto: UpdateTravelJournalEntryDto) {
+    const entry = await this.prisma.travelJournalEntry.findFirst({ where: { id, userId }, select: { id: true } });
+    if (!entry) throw new NotFoundException('Journal entry is unavailable');
+    return this.prisma.travelJournalEntry.update({
+      where: { id },
+      data: { title: dto.title.trim(), body: dto.body.trim(), visitedAt: new Date(dto.visitedAt) },
+    });
+  }
+
+  async deleteJournalEntry(userId: string, id: string) {
+    await this.prisma.travelJournalEntry.deleteMany({ where: { id, userId } });
+    return { success: true };
+  }
+
+  async deleteJournalEntryByClientMutationId(userId: string, clientMutationId: string) {
+    this.validateClientMutationId(clientMutationId);
+    await this.prisma.travelJournalEntry.deleteMany({ where: { userId, clientMutationId } });
     return { success: true };
   }
 

@@ -10,6 +10,21 @@ type Connection = { connected: boolean; email?: string; scopes?: string[] };
 type Connections = Record<Integration, Connection>;
 type CalendarEvent = { id: string; summary: string; start: string; end: string; location?: string };
 type GmailPreview = { id: string; subject: string; from: string; date: string; snippet: string };
+type TripOption = { id: string; name: string };
+type GmailBookingRecord = {
+  id: string;
+  tripId: string;
+  gmailMessageId: string;
+  subject: string;
+  from: string;
+  messageDate: string;
+  snippet: string;
+  trip?: TripOption;
+};
+
+function newIdempotencyKey() {
+  return `${Date.now()}-${Math.random().toString(36).slice(2, 20)}`;
+}
 
 const integrationNames: Record<Integration, string> = {
   calendar: 'Google Calendar',
@@ -30,10 +45,22 @@ export function GoogleIntegrationsScreen() {
   const [connections, setConnections] = useState<Connections>(emptyConnections);
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [messages, setMessages] = useState<GmailPreview[]>([]);
+  const [trips, setTrips] = useState<TripOption[]>([]);
+  const [selectedCalendarTripId, setSelectedCalendarTripId] = useState('');
+  const [selectedGmailTripId, setSelectedGmailTripId] = useState('');
+  const [selectedMessageId, setSelectedMessageId] = useState('');
+  const [bookingRecords, setBookingRecords] = useState<GmailBookingRecord[]>([]);
+  const [calendarSummary, setCalendarSummary] = useState('');
+  const [calendarStartAt, setCalendarStartAt] = useState('');
+  const [calendarEndAt, setCalendarEndAt] = useState('');
+  const [calendarLocation, setCalendarLocation] = useState('');
+  const [calendarWriteConfirm, setCalendarWriteConfirm] = useState(false);
+  const [calendarIdempotencyKey, setCalendarIdempotencyKey] = useState(newIdempotencyKey);
   const [backupFileId, setBackupFileId] = useState('');
   const [restoreFileId, setRestoreFileId] = useState('');
   const [driveConfirmed, setDriveConfirmed] = useState(false);
   const [gmailConsent, setGmailConsent] = useState(false);
+  const [gmailImportConfirm, setGmailImportConfirm] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -43,7 +70,15 @@ export function GoogleIntegrationsScreen() {
     async function refreshConnections() {
       try {
         const status = await authenticatedJson<Connections>('/google/oauth/connections');
-        if (active) setConnections(status);
+        const tripList = await authenticatedJson<TripOption[]>('/travel/trips');
+        if (active) {
+          setConnections(status);
+          setTrips(tripList);
+          if (status.gmail.connected) {
+            const records = await authenticatedJson<GmailBookingRecord[]>('/google/oauth/integrations/gmail/booking-records');
+            if (active) setBookingRecords(records);
+          }
+        }
       } catch (cause) {
         if (active) setError(cause instanceof Error ? cause.message : 'Google connection status is unavailable.');
       }
@@ -58,14 +93,18 @@ export function GoogleIntegrationsScreen() {
     };
   }, []);
 
-  async function run<T>(action: () => Promise<T>, onSuccess: (value: T) => void, successMessage: string) {
+  async function run<T>(
+    action: () => Promise<T>,
+    onSuccess: (value: T) => void,
+    successMessage: string | ((value: T) => string),
+  ) {
     setLoading(true);
     setError(null);
     setMessage(null);
     try {
       const value = await action();
       onSuccess(value);
-      setMessage(successMessage);
+      setMessage(typeof successMessage === 'function' ? successMessage(value) : successMessage);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'The Google integration request failed.');
     } finally {
@@ -128,7 +167,9 @@ export function GoogleIntegrationsScreen() {
           {connection.connected ? `Connected${connection.email ? ` as ${connection.email}` : ''}` : 'Not connected'}
         </Text>
         {connection.connected
-          ? button(`Unlink ${integrationNames[integration]}`, () => unlink(integration))
+          ? integration === 'calendar' && !connection.scopes?.includes('https://www.googleapis.com/auth/calendar.events')
+            ? button('Update Calendar permissions', () => void connect('calendar'))
+            : button(`Unlink ${integrationNames[integration]}`, () => unlink(integration))
           : button(`Connect ${integrationNames[integration]}`, () => void connect(integration))}
         {children}
       </View>
@@ -158,9 +199,104 @@ export function GoogleIntegrationsScreen() {
       {button('Refresh connection status', () => {
         void run(() => authenticatedJson<Connections>('/google/oauth/connections'), setConnections, 'Connection status refreshed.');
       })}
-      {section('Calendar', 'Read events from your primary calendar for the next 90 days. TerraQuest does not create or edit Google Calendar events.', 'calendar',
-        connections.calendar.connected ? (
+      {section('Calendar', 'Read upcoming events and, only when you request it, add one event for a selected TerraQuest trip. This is not two-way sync.', 'calendar',
+        connections.calendar.connected && !connections.calendar.scopes?.includes('https://www.googleapis.com/auth/calendar.events') ? (
+          <Text style={{ color: colors.secondary }}>Update Calendar permissions above to enable read and one-event creation.</Text>
+        ) : connections.calendar.connected ? (
           <View style={{ gap: spacing[8] }}>
+            <Text style={{ color: colors.text, fontWeight: '700' }}>Create a trip event</Text>
+            <Text style={{ color: colors.secondary, fontSize: 12 }}>Select a trip, enter a title, and provide start/end timestamps with a timezone (for example, 2026-12-11T09:00:00+05:30).</Text>
+            {trips.length ? trips.map(trip => (
+              <Pressable
+                key={trip.id}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: selectedCalendarTripId === trip.id }}
+                onPress={() => {
+                  setSelectedCalendarTripId(trip.id);
+                  setCalendarIdempotencyKey(newIdempotencyKey());
+                  setCalendarWriteConfirm(false);
+                }}
+                style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: spacing[12], borderRadius: radii[12], borderWidth: 1, borderColor: selectedCalendarTripId === trip.id ? colors.accent : colors.border, backgroundColor: selectedCalendarTripId === trip.id ? colors.accentSoft : colors.background }}
+              >
+                <Text style={{ color: colors.text }}>{trip.name}</Text>
+              </Pressable>
+            )) : <Text style={{ color: colors.secondary }}>Create a TerraQuest trip before adding a calendar event.</Text>}
+            <TextInput
+              accessibilityLabel="Calendar event title"
+              value={calendarSummary}
+              onChangeText={value => {
+                setCalendarSummary(value);
+                setCalendarIdempotencyKey(newIdempotencyKey());
+                setCalendarWriteConfirm(false);
+              }}
+              placeholder="Event title"
+              placeholderTextColor={colors.secondary}
+              maxLength={160}
+              style={{ minHeight: 48, borderRadius: radii[12], borderWidth: 1, borderColor: colors.border, backgroundColor: colors.background, color: colors.text, paddingHorizontal: spacing[12] }}
+            />
+            <TextInput
+              accessibilityLabel="Calendar event start timestamp"
+              value={calendarStartAt}
+              onChangeText={value => {
+                setCalendarStartAt(value);
+                setCalendarIdempotencyKey(newIdempotencyKey());
+                setCalendarWriteConfirm(false);
+              }}
+              placeholder="Start: YYYY-MM-DDTHH:mm:ss±HH:mm"
+              placeholderTextColor={colors.secondary}
+              autoCapitalize="none"
+              style={{ minHeight: 48, borderRadius: radii[12], borderWidth: 1, borderColor: colors.border, backgroundColor: colors.background, color: colors.text, paddingHorizontal: spacing[12] }}
+            />
+            <TextInput
+              accessibilityLabel="Calendar event end timestamp"
+              value={calendarEndAt}
+              onChangeText={value => {
+                setCalendarEndAt(value);
+                setCalendarIdempotencyKey(newIdempotencyKey());
+                setCalendarWriteConfirm(false);
+              }}
+              placeholder="End: YYYY-MM-DDTHH:mm:ss±HH:mm"
+              placeholderTextColor={colors.secondary}
+              autoCapitalize="none"
+              style={{ minHeight: 48, borderRadius: radii[12], borderWidth: 1, borderColor: colors.border, backgroundColor: colors.background, color: colors.text, paddingHorizontal: spacing[12] }}
+            />
+            <TextInput
+              accessibilityLabel="Calendar event location"
+              value={calendarLocation}
+              onChangeText={value => {
+                setCalendarLocation(value);
+                setCalendarIdempotencyKey(newIdempotencyKey());
+                setCalendarWriteConfirm(false);
+              }}
+              placeholder="Location (optional)"
+              placeholderTextColor={colors.secondary}
+              maxLength={300}
+              style={{ minHeight: 48, borderRadius: radii[12], borderWidth: 1, borderColor: colors.border, backgroundColor: colors.background, color: colors.text, paddingHorizontal: spacing[12] }}
+            />
+            <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: calendarWriteConfirm }} onPress={() => setCalendarWriteConfirm(value => !value)} style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <Text style={{ color: calendarWriteConfirm ? colors.accent : colors.secondary, fontSize: 16 }}>{calendarWriteConfirm ? '[x]' : '[ ]'}</Text>
+              <Text style={{ color: colors.secondary, flex: 1 }}>I authorize adding this one event to my primary Google Calendar.</Text>
+            </Pressable>
+            {button('Add event to Google Calendar', () => {
+              void run(
+                () => authenticatedJson<{ eventId: string; tripId: string; created: boolean }>('/google/oauth/integrations/calendar/events', {
+                  method: 'POST',
+                  body: JSON.stringify({
+                    idempotencyKey: calendarIdempotencyKey,
+                    tripId: selectedCalendarTripId,
+                    summary: calendarSummary,
+                    startAt: calendarStartAt,
+                    endAt: calendarEndAt,
+                    location: calendarLocation,
+                  }),
+                }),
+                () => {
+                  setCalendarIdempotencyKey(newIdempotencyKey());
+                  setCalendarWriteConfirm(false);
+                },
+                result => result.created ? 'Calendar event added.' : 'This event was already added.',
+              );
+            }, !selectedCalendarTripId || !calendarSummary.trim() || !calendarStartAt || !calendarEndAt || !calendarWriteConfirm)}
             {button('Load upcoming events', () => {
               void run(
                 () => authenticatedJson<{ events: CalendarEvent[] }>('/google/oauth/integrations/calendar/sync', { method: 'POST', body: '{}' }),
@@ -216,7 +352,7 @@ export function GoogleIntegrationsScreen() {
             }, !driveConfirmed || !restoreFileId.trim())}
           </View>
         ) : null)}
-      {section('Optional Gmail booking preview', 'With explicit consent, show up to 10 recent message headers and snippets matching travel-booking terms. Messages are not imported or stored by TerraQuest.', 'gmail',
+      {section('Optional Gmail booking review', 'Preview message metadata after consent. Import only a message you select, into a trip you select; no booking facts are inferred.', 'gmail',
         connections.gmail.connected ? (
           <View style={{ gap: spacing[12] }}>
             <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: gmailConsent }} onPress={() => setGmailConsent(value => !value)} style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
@@ -229,7 +365,11 @@ export function GoogleIntegrationsScreen() {
                   method: 'POST',
                   body: JSON.stringify({ consent: gmailConsent }),
                 }),
-                result => setMessages(result.messages),
+                result => {
+                  setMessages(result.messages);
+                  setSelectedMessageId('');
+                  setGmailImportConfirm(false);
+                },
                 'Gmail preview loaded; no messages were imported.',
               );
             }, !gmailConsent)}
@@ -238,8 +378,64 @@ export function GoogleIntegrationsScreen() {
                 <Text style={{ color: colors.text, fontWeight: '700' }}>{item.subject || 'Travel message'}</Text>
                 <Text style={{ color: colors.secondary, fontSize: 12 }}>{item.from} · {item.date}</Text>
                 <Text style={{ color: colors.secondary }}>{item.snippet}</Text>
+                {button(selectedMessageId === item.id ? 'Selected message' : 'Select this message', () => {
+                  setSelectedMessageId(item.id);
+                  setGmailImportConfirm(false);
+                })}
               </View>
             ))}
+            {selectedMessageId ? (
+              <View style={{ gap: spacing[8] }}>
+                <Text style={{ color: colors.text, fontWeight: '700' }}>Choose the trip for this message</Text>
+                {trips.length ? trips.map(trip => (
+                  <Pressable
+                    key={trip.id}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: selectedGmailTripId === trip.id }}
+                    onPress={() => setSelectedGmailTripId(trip.id)}
+                    style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: spacing[12], borderRadius: radii[12], borderWidth: 1, borderColor: selectedGmailTripId === trip.id ? colors.accent : colors.border, backgroundColor: selectedGmailTripId === trip.id ? colors.accentSoft : colors.background }}
+                  >
+                    <Text style={{ color: colors.text }}>{trip.name}</Text>
+                  </Pressable>
+                )) : <Text style={{ color: colors.secondary }}>Create a TerraQuest trip before importing a booking record.</Text>}
+                <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: gmailImportConfirm }} onPress={() => setGmailImportConfirm(value => !value)} style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                  <Text style={{ color: gmailImportConfirm ? colors.accent : colors.secondary, fontSize: 16 }}>{gmailImportConfirm ? '[x]' : '[ ]'}</Text>
+                  <Text style={{ color: colors.secondary, flex: 1 }}>I reviewed this selected message and authorize saving its exact metadata to this trip.</Text>
+                </Pressable>
+                {button('Import selected booking record', () => {
+                  void run(
+                    () => authenticatedJson<{ imported: boolean; record: GmailBookingRecord }>('/google/oauth/integrations/gmail/booking-import', {
+                      method: 'POST',
+                      body: JSON.stringify({
+                        messageId: selectedMessageId,
+                        tripId: selectedGmailTripId,
+                        confirm: gmailImportConfirm,
+                      }),
+                    }),
+                    result => {
+                      setBookingRecords(current => [result.record, ...current.filter(record => record.id !== result.record.id)]);
+                      setSelectedMessageId('');
+                      setGmailImportConfirm(false);
+                    },
+                    result => result.imported ? 'Selected Gmail metadata saved as a reviewable trip booking record.' : 'This message was already imported for the selected trip.',
+                  );
+                }, !selectedGmailTripId || !gmailImportConfirm)}
+              </View>
+            ) : null}
+            {bookingRecords.length ? (
+              <View style={{ gap: spacing[8] }}>
+                <Text style={{ color: colors.text, fontWeight: '700' }}>Imported booking records</Text>
+                {bookingRecords.map(record => (
+                  <View key={record.id} style={{ borderTopWidth: 1, borderTopColor: colors.border, paddingTop: spacing[8], gap: 3 }}>
+                    <Text style={{ color: colors.text, fontWeight: '700' }}>{record.subject || 'Travel message'}</Text>
+                    <Text style={{ color: colors.secondary, fontSize: 12 }}>
+                      {record.from} · {record.messageDate} · {record.trip?.name ?? trips.find(trip => trip.id === record.tripId)?.name ?? 'Trip'}
+                    </Text>
+                    <Text style={{ color: colors.secondary }}>{record.snippet}</Text>
+                  </View>
+                ))}
+              </View>
+            ) : null}
           </View>
         ) : null)}
     </ScrollView>

@@ -9,9 +9,10 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { AuthService } from '../auth/auth.service';
 import { GoogleIntegration, googleIntegrations } from './google-oauth.dto';
 import {
   createPkcePair,
@@ -35,13 +36,18 @@ type GoogleConnection = {
 };
 type OAuthState = {
   stateHash: string;
-  userId: string;
-  integration: string;
+  userId: string | null;
+  integration: string | null;
+  flow: string;
+  nativeClient: boolean;
   encryptedVerifier: string;
+  encryptedNonce: string | null;
+  completionHash: string | null;
   expiresAt: Date;
 };
 type OAuthTokens = {
   access_token: string;
+  id_token?: string;
   refresh_token?: string;
   expires_in?: number;
   scope?: string;
@@ -49,7 +55,7 @@ type OAuthTokens = {
 };
 
 const apiScopes: Record<GoogleIntegration, string> = {
-  calendar: 'https://www.googleapis.com/auth/calendar.events.readonly',
+  calendar: 'https://www.googleapis.com/auth/calendar.events',
   drive: 'https://www.googleapis.com/auth/drive.appdata',
   gmail: 'https://www.googleapis.com/auth/gmail.readonly',
 };
@@ -96,11 +102,16 @@ function jsonObject(value: unknown): Prisma.InputJsonValue {
   return isRecord(value) ? value as Prisma.InputJsonValue : {};
 }
 
+function hashValue(value: string): string {
+  return createHash('sha256').update(value, 'utf8').digest('hex');
+}
+
 @Injectable()
 export class GoogleOAuthService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
+    private readonly auth: AuthService,
   ) {}
 
   async start(userId: string, integration: GoogleIntegration): Promise<{ authorizationUrl: string }> {
@@ -117,7 +128,11 @@ export class GoogleOAuthService {
         stateHash: hashOAuthState(state),
         userId,
         integration,
+        flow: 'link',
+        nativeClient: false,
         encryptedVerifier: encryptGoogleSecret(verifier, key),
+        encryptedNonce: null,
+        completionHash: null,
         expiresAt: new Date(now.getTime() + 10 * 60_000),
       },
     });
@@ -136,13 +151,62 @@ export class GoogleOAuthService {
     return { authorizationUrl: url.toString() };
   }
 
-  async callback(code: string | undefined, state: string, providerError?: string) {
+  async startSignIn(nativeClient: boolean): Promise<{ authorizationUrl: string; completionToken?: string }> {
+    this.oauthConfiguration();
+    if (!nativeClient) this.webAuthOrigin();
+    const redirectUri = validateGoogleRedirectUri(this.config.get<string>('GOOGLE_OAUTH_REDIRECT_URI'));
+    const key = this.encryptionKey();
+    const state = randomBytes(32).toString('base64url');
+    const nonce = randomBytes(32).toString('base64url');
+    const completionToken = nativeClient ? randomBytes(32).toString('base64url') : undefined;
+    const { verifier, challenge } = createPkcePair();
+    const now = new Date();
+    await this.prisma.googleOAuthState.deleteMany({ where: { expiresAt: { lte: now } } });
+    await this.prisma.googleAuthCompletion.deleteMany({ where: { expiresAt: { lte: now } } });
+    await this.prisma.googleOAuthState.create({
+      data: {
+        stateHash: hashOAuthState(state),
+        userId: null,
+        integration: null,
+        flow: 'signin',
+        nativeClient,
+        encryptedVerifier: encryptGoogleSecret(verifier, key),
+        encryptedNonce: encryptGoogleSecret(nonce, key),
+        completionHash: completionToken ? hashOAuthState(completionToken) : null,
+        expiresAt: new Date(now.getTime() + 10 * 60_000),
+      },
+    });
+    const url = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+    url.searchParams.set('client_id', this.clientId());
+    url.searchParams.set('redirect_uri', redirectUri);
+    url.searchParams.set('response_type', 'code');
+    url.searchParams.set('scope', 'openid email');
+    url.searchParams.set('state', state);
+    url.searchParams.set('nonce', nonce);
+    url.searchParams.set('code_challenge', challenge);
+    url.searchParams.set('code_challenge_method', 'S256');
+    url.searchParams.set('prompt', 'select_account');
+    return {
+      authorizationUrl: url.toString(),
+      ...(completionToken ? { completionToken } : {}),
+    };
+  }
+
+  async callback(
+    code: string | undefined,
+    state: string,
+    providerError?: string,
+    userAgent?: string,
+  ) {
     if (!/^[A-Za-z0-9_-]{40,64}$/.test(state)) {
       throw new UnauthorizedException('Google authorization state is invalid or expired.');
     }
     const pending = await this.consumeState(state);
+    if (pending.flow === 'signin') {
+      return this.completeGoogleSignIn(pending, code, providerError, userAgent);
+    }
     const integration = pending.integration;
-    if (!isIntegration(integration)) {
+    if (pending.flow !== 'link' || !pending.userId || !integration || !isIntegration(integration)) {
       throw new UnauthorizedException('Google authorization state is invalid or expired.');
     }
     if (providerError) {
@@ -171,6 +235,28 @@ export class GoogleOAuthService {
     });
     if (otherAccount) {
       throw new ConflictException('Unlink the existing Google account before linking a different account.');
+    }
+    const identityOwner = await this.prisma.googleIdentity.findUnique({
+      where: { googleSub: identity.sub },
+      select: { userId: true },
+    });
+    if (identityOwner && identityOwner.userId !== pending.userId) {
+      throw new ConflictException('This Google account is already linked to a different TerraQuest account.');
+    }
+    const anotherIdentity = await this.prisma.googleIdentity.findFirst({
+      where: { userId: pending.userId, googleSub: { not: identity.sub } },
+      select: { googleSub: true },
+    });
+    if (anotherIdentity) {
+      throw new ConflictException('Unlink the existing Google account before linking a different account.');
+    }
+    const linkedIdentity = await this.prisma.googleIdentity.upsert({
+      where: { googleSub: identity.sub },
+      create: { googleSub: identity.sub, userId: pending.userId, googleEmail: identity.email },
+      update: { googleEmail: identity.email },
+    });
+    if (linkedIdentity.userId !== pending.userId) {
+      throw new ConflictException('This Google account is already linked to a different TerraQuest account.');
     }
 
     const scopes = grantedScopes.length
@@ -258,6 +344,15 @@ export class GoogleOAuthService {
     await this.prisma.googleConnection.deleteMany({
       where: revoked ? { userId, googleSub: connection.googleSub } : { id: connection.id, userId },
     });
+    const remainingConnections = await this.prisma.googleConnection.findFirst({
+      where: { userId, googleSub: connection.googleSub },
+      select: { id: true },
+    });
+    if (!remainingConnections) {
+      await this.prisma.googleIdentity.deleteMany({
+        where: { userId, googleSub: connection.googleSub },
+      });
+    }
     return {
       disconnected: true,
       integration,
@@ -295,6 +390,114 @@ export class GoogleOAuthService {
         }];
       }),
     };
+  }
+
+  async createCalendarEvent(userId: string, input: {
+    idempotencyKey: string;
+    tripId: string;
+    summary: string;
+    startAt: string;
+    endAt: string;
+    location?: string;
+  }) {
+    const summary = input.summary.trim();
+    const location = input.location?.trim() || null;
+    const startAt = new Date(input.startAt);
+    const endAt = new Date(input.endAt);
+    if (!/^[0-9A-Za-z._:-]{16,64}$/.test(input.idempotencyKey) ||
+        !summary || summary.length > 160 || (location && location.length > 300) ||
+        Number.isNaN(startAt.getTime()) || Number.isNaN(endAt.getTime()) || endAt <= startAt) {
+      throw new BadRequestException('Calendar event details are invalid.');
+    }
+    const trip = await this.prisma.trip.findFirst({
+      where: { id: input.tripId, userId },
+      select: { id: true, name: true },
+    });
+    if (!trip) throw new NotFoundException('Selected trip is unavailable.');
+
+    const requestHash = hashValue(JSON.stringify([
+      trip.id, summary, startAt.toISOString(), endAt.toISOString(), location,
+    ]));
+    const existing = await this.prisma.googleCalendarWrite.findUnique({
+      where: { userId_idempotencyKey: { userId, idempotencyKey: input.idempotencyKey } },
+    });
+    if (existing) {
+      if (existing.requestHash !== requestHash) {
+        throw new ConflictException('This idempotency key was already used for a different calendar event.');
+      }
+      return { eventId: existing.googleEventId, tripId: existing.tripId, created: false };
+    }
+
+    const token = await this.getAccessToken(userId, 'calendar');
+    const googleEventId = hashValue(`${userId}:${input.idempotencyKey}`).slice(0, 40);
+    const event = {
+      id: googleEventId,
+      summary,
+      description: `TerraQuest trip: ${trip.name}`,
+      start: { dateTime: startAt.toISOString() },
+      end: { dateTime: endAt.toISOString() },
+      ...(location ? { location } : {}),
+      extendedProperties: { private: { terraQuestTripId: trip.id } },
+    };
+    const eventUrl = `https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(googleEventId)}`;
+    const response = await this.request(
+      'https://www.googleapis.com/calendar/v3/calendars/primary/events',
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(event),
+      },
+    );
+    let providerEvent: unknown;
+    if (response.status === 409) {
+      providerEvent = await this.googleJson(eventUrl, {
+        headers: { Authorization: `Bearer ${token}` },
+      }, 'Google Calendar event');
+    } else {
+      providerEvent = await this.readJson(response, 'Google Calendar event');
+      if (!response.ok) {
+        throw new ServiceUnavailableException('Google Calendar could not create the event. Reconnect and retry.');
+      }
+    }
+    if (!isRecord(providerEvent) || providerEvent.id !== googleEventId ||
+        providerEvent.summary !== summary || !isRecord(providerEvent.start) || !isRecord(providerEvent.end) ||
+        typeof providerEvent.start.dateTime !== 'string' ||
+        new Date(providerEvent.start.dateTime).getTime() !== startAt.getTime() ||
+        typeof providerEvent.end.dateTime !== 'string' ||
+        new Date(providerEvent.end.dateTime).getTime() !== endAt.getTime() ||
+        (location ? providerEvent.location !== location : Boolean(providerEvent.location)) ||
+        !isRecord(providerEvent.extendedProperties) ||
+        !isRecord(providerEvent.extendedProperties.private) ||
+        providerEvent.extendedProperties.private.terraQuestTripId !== trip.id) {
+      throw new ConflictException('The idempotent Google Calendar event already exists with different details.');
+    }
+    try {
+      await this.prisma.googleCalendarWrite.create({
+        data: {
+          userId,
+          tripId: trip.id,
+          idempotencyKey: input.idempotencyKey,
+          requestHash,
+          googleEventId,
+          summary,
+          startAt,
+          endAt,
+          location,
+        },
+      });
+    } catch (error) {
+      if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') throw error;
+      const concurrent = await this.prisma.googleCalendarWrite.findUnique({
+        where: { userId_idempotencyKey: { userId, idempotencyKey: input.idempotencyKey } },
+      });
+      if (!concurrent || concurrent.requestHash !== requestHash) {
+        throw new ConflictException('This idempotency key was used for a different calendar event.');
+      }
+    }
+    return { eventId: googleEventId, tripId: trip.id, created: true };
   }
 
   async backupToDrive(userId: string, confirmed: boolean) {
@@ -581,6 +784,182 @@ export class GoogleOAuthService {
         })];
     }));
     return { consented: true, messages: previews.filter(Boolean) };
+  }
+
+  async importGmailBooking(userId: string, input: { messageId: string; tripId: string; confirm: boolean }) {
+    if (!input.confirm) {
+      throw new BadRequestException('Explicit confirmation is required to import a selected Gmail message.');
+    }
+    const trip = await this.prisma.trip.findFirst({
+      where: { id: input.tripId, userId },
+      select: { id: true },
+    });
+    if (!trip) throw new NotFoundException('Selected trip is unavailable.');
+    const existing = await this.prisma.gmailBookingRecord.findUnique({
+      where: { userId_gmailMessageId: { userId, gmailMessageId: input.messageId } },
+    });
+    if (existing) {
+      if (existing.tripId !== trip.id) {
+        throw new ConflictException('This Gmail message was already imported into another trip.');
+      }
+      return { imported: false, record: existing };
+    }
+
+    const token = await this.getAccessToken(userId, 'gmail');
+    const url = `https://gmail.googleapis.com/gmail/v1/users/me/messages/${encodeURIComponent(input.messageId)}` +
+      '?format=metadata&metadataHeaders=Subject&metadataHeaders=From&metadataHeaders=Date';
+    const message = await this.googleJson(url, {
+      headers: { Authorization: `Bearer ${token}` },
+    }, 'Gmail booking import');
+    if (!isRecord(message) || message.id !== input.messageId) {
+      throw new BadGatewayException('Gmail did not return the selected message.');
+    }
+    const headers = isRecord(message.payload) && Array.isArray(message.payload.headers) ? message.payload.headers : [];
+    const header = (name: string) => {
+      const found = headers.find(value => isRecord(value) && typeof value.name === 'string' &&
+        value.name.toLowerCase() === name.toLowerCase());
+      return isRecord(found) ? safeText(found.value, 500) : '';
+    };
+    const recordData = {
+      userId,
+      tripId: trip.id,
+      gmailMessageId: input.messageId,
+      subject: header('Subject'),
+      from: header('From'),
+      messageDate: header('Date').slice(0, 100),
+      snippet: safeText(message.snippet, 1000),
+    };
+    try {
+      const record = await this.prisma.gmailBookingRecord.create({ data: recordData });
+      return { imported: true, record };
+    } catch (error) {
+      if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') throw error;
+      const concurrent = await this.prisma.gmailBookingRecord.findUnique({
+        where: { userId_gmailMessageId: { userId, gmailMessageId: input.messageId } },
+      });
+      if (!concurrent || concurrent.tripId !== trip.id) {
+        throw new ConflictException('This Gmail message was imported into a different trip.');
+      }
+      return { imported: false, record: concurrent };
+    }
+  }
+
+  listGmailBookingRecords(userId: string) {
+    return this.prisma.gmailBookingRecord.findMany({
+      where: { userId },
+      orderBy: { reviewedAt: 'desc' },
+      include: { trip: { select: { id: true, name: true } } },
+    });
+  }
+
+  async completeSignIn(completionToken: string) {
+    if (!/^[A-Za-z0-9_-]{40,64}$/.test(completionToken)) {
+      throw new UnauthorizedException('Google sign-in completion is invalid or expired.');
+    }
+    const tokenHash = hashOAuthState(completionToken);
+    const pending = await this.prisma.googleAuthCompletion.findUnique({ where: { tokenHash } });
+    if (!pending) return null;
+    if (pending.expiresAt.getTime() <= Date.now()) {
+      await this.prisma.googleAuthCompletion.deleteMany({ where: { tokenHash } });
+      throw new UnauthorizedException('Google sign-in completion is invalid or expired.');
+    }
+    const consumed = await this.prisma.googleAuthCompletion.deleteMany({
+      where: { tokenHash, expiresAt: { gt: new Date() } },
+    });
+    if (consumed.count !== 1) throw new UnauthorizedException('Google sign-in completion is invalid or expired.');
+    return JSON.parse(decryptGoogleSecret(pending.encryptedPayload, this.encryptionKey())) as {
+      user: { id: string; email: string; fullName: string };
+      accessToken: string;
+      refreshToken: string;
+    };
+  }
+
+  webAuthOrigin(): string {
+    const value = this.config.get<string>('GOOGLE_AUTH_WEB_ORIGIN');
+    let parsed: URL;
+    try {
+      parsed = new URL(value ?? '');
+    } catch {
+      throw new ServiceUnavailableException('GOOGLE_AUTH_WEB_ORIGIN must be the exact web app origin.');
+    }
+    const localHttp = parsed.protocol === 'http:' &&
+      ['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname);
+    if ((!localHttp && parsed.protocol !== 'https:') ||
+        parsed.origin !== value || parsed.username || parsed.password || parsed.search || parsed.hash) {
+      throw new ServiceUnavailableException(
+        'GOOGLE_AUTH_WEB_ORIGIN must be an exact HTTPS origin (HTTP is allowed only on localhost).',
+      );
+    }
+    return parsed.origin;
+  }
+
+  private async completeGoogleSignIn(
+    pending: OAuthState,
+    code: string | undefined,
+    providerError: string | undefined,
+    userAgent: string | undefined,
+  ) {
+    if (providerError) {
+      const error = providerError === 'access_denied' ? 'consent_denied' : 'authorization_failed';
+      throw new BadRequestException(`Google sign-in was not completed (${error}).`);
+    }
+    if (!code || code.length > 2048 || !pending.encryptedNonce) {
+      throw new BadRequestException('Google did not return a valid sign-in authorization response.');
+    }
+    const redirectUri = validateGoogleRedirectUri(this.config.get<string>('GOOGLE_OAUTH_REDIRECT_URI'));
+    const key = this.encryptionKey();
+    const verifier = decryptGoogleSecret(pending.encryptedVerifier, key);
+    const nonce = decryptGoogleSecret(pending.encryptedNonce, key);
+    const tokens = await this.exchangeCode(code, verifier, redirectUri);
+    if (!tokens.id_token) throw new BadGatewayException('Google did not return a verified identity token.');
+    const tokenInfo = await this.googleJson(
+      `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(tokens.id_token)}`,
+      { method: 'GET' },
+      'Google identity verification',
+    );
+    const nowSeconds = Math.floor(Date.now() / 1000);
+    if (!isRecord(tokenInfo) ||
+        tokenInfo.aud !== this.clientId() ||
+        !['accounts.google.com', 'https://accounts.google.com'].includes(String(tokenInfo.iss)) ||
+        typeof tokenInfo.exp !== 'string' || !/^\d+$/.test(tokenInfo.exp) ||
+        Number(tokenInfo.exp) <= nowSeconds ||
+        tokenInfo.nonce !== nonce ||
+        typeof tokenInfo.sub !== 'string' || !tokenInfo.sub ||
+        typeof tokenInfo.email !== 'string' ||
+        !(tokenInfo.email_verified === true || tokenInfo.email_verified === 'true') ||
+        !/^[^@\s]{1,200}@[^@\s]{1,120}$/.test(tokenInfo.email)) {
+      throw new UnauthorizedException('Google identity verification failed.');
+    }
+    const email = tokenInfo.email.toLowerCase().slice(0, 320);
+    const fullName = safeText(tokenInfo.name, 120) || 'TerraQuest explorer';
+    const session = await this.auth.loginWithGoogle({
+      sub: tokenInfo.sub.slice(0, 255),
+      email,
+      fullName,
+    }, userAgent);
+    const publicSession = {
+      user: session.user,
+      accessToken: session.accessToken,
+      refreshToken: session.refreshToken,
+      refreshExpiresAt: session.refreshExpiresAt.toISOString(),
+    };
+
+    if (pending.nativeClient) {
+      if (!pending.completionHash) {
+        await this.auth.logout(session.sessionId);
+        throw new UnauthorizedException('Google sign-in completion is invalid or expired.');
+      }
+      await this.prisma.googleAuthCompletion.create({
+        data: {
+          tokenHash: pending.completionHash,
+          encryptedPayload: encryptGoogleSecret(JSON.stringify(publicSession), key),
+          expiresAt: new Date(Date.now() + 5 * 60_000),
+          userId: session.user.id,
+        },
+      });
+      return { flow: 'signin', nativeClient: true, completed: true };
+    }
+    return { flow: 'signin', nativeClient: false, session: publicSession };
   }
 
   private async getAccessToken(userId: string, integration: GoogleIntegration): Promise<string> {

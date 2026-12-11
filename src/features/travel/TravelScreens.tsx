@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Linking, Pressable, ScrollView, Share, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { Linking, Modal, Pressable, ScrollView, Share, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../../navigation/types';
@@ -27,6 +27,111 @@ import {
 type TripProps = NativeStackScreenProps<RootStackParamList, 'TripPlanner'>;
 type PackProps = NativeStackScreenProps<RootStackParamList, 'OfflinePacks'>;
 
+function dateKey(year: number, month: number, day: number): string {
+  return `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+function parseDateKey(value: string): Date | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]) - 1;
+  const day = Number(match[3]);
+  const date = new Date(Date.UTC(year, month, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month && date.getUTCDate() === day
+    ? date
+    : null;
+}
+
+function DateSelectField({
+  label,
+  value,
+  minimumDate,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  minimumDate?: string;
+  onChange: (date: string) => void;
+}) {
+  const { colors, spacing, radii, typography } = useTheme();
+  const [visible, setVisible] = useState(false);
+  const [month, setMonth] = useState(() => {
+    const initial = parseDateKey(value) ?? new Date();
+    return new Date(Date.UTC(initial.getUTCFullYear(), initial.getUTCMonth(), 1));
+  });
+  const year = month.getUTCFullYear();
+  const monthIndex = month.getUTCMonth();
+  const firstWeekday = new Date(Date.UTC(year, monthIndex, 1)).getUTCDay();
+  const daysInMonth = new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate();
+  const days: (number | null)[] = [
+    ...Array.from({ length: firstWeekday }, () => null),
+    ...Array.from({ length: daysInMonth }, (_, index) => index + 1),
+  ];
+
+  function openPicker() {
+    const initial = parseDateKey(value) ?? new Date();
+    setMonth(new Date(Date.UTC(initial.getUTCFullYear(), initial.getUTCMonth(), 1)));
+    setVisible(true);
+  }
+
+  function changeMonth(delta: number) {
+    setMonth(current => new Date(Date.UTC(current.getUTCFullYear(), current.getUTCMonth() + delta, 1)));
+  }
+
+  return (
+    <>
+      <Pressable accessibilityRole="button" accessibilityLabel={`Choose ${label.toLowerCase()}`} onPress={openPicker} style={{ flex: 1, minHeight: 48, borderRadius: radii[12], borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, paddingHorizontal: 12, justifyContent: 'center' }}>
+        <Text style={{ color: value ? colors.text : colors.secondary, fontSize: 12 }}>{value || `Select ${label.toLowerCase()}`}</Text>
+      </Pressable>
+      <Modal visible={visible} transparent animationType="fade" onRequestClose={() => setVisible(false)}>
+        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.78)', justifyContent: 'center', padding: spacing[20] }}>
+          <View style={{ borderRadius: radii[24], backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, padding: spacing[20], gap: spacing[12] }}>
+            <Text style={{ color: colors.text, fontFamily: typography.heading, fontSize: 20, fontWeight: '700' }}>{label}</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+              <Pressable accessibilityRole="button" accessibilityLabel="Previous month" onPress={() => changeMonth(-1)} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
+                <Text style={{ color: colors.accent, fontSize: 20 }}>‹</Text>
+              </Pressable>
+              <Text style={{ color: colors.text, fontWeight: '700' }}>{month.toLocaleDateString(undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' })}</Text>
+              <Pressable accessibilityRole="button" accessibilityLabel="Next month" onPress={() => changeMonth(1)} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
+                <Text style={{ color: colors.accent, fontSize: 20 }}>›</Text>
+              </Pressable>
+            </View>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+              {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(day => (
+                <Text key={day} style={{ width: '14.2857%', height: 32, color: colors.secondary, textAlign: 'center', fontSize: 11 }}>{day}</Text>
+              ))}
+              {days.map((day, index) => {
+                if (day === null) return <View key={`empty-${index}`} style={{ width: '14.2857%', height: 44 }} />;
+                const selectedDate = dateKey(year, monthIndex, day);
+                const disabled = Boolean(minimumDate && selectedDate < minimumDate);
+                const selected = value === selectedDate;
+                return (
+                  <Pressable key={selectedDate} accessibilityRole="button" accessibilityLabel={selectedDate} accessibilityState={{ selected, disabled }} disabled={disabled} onPress={() => {
+                    onChange(selectedDate);
+                    setVisible(false);
+                  }} style={{ width: '14.2857%', height: 44, borderRadius: radii.pill, backgroundColor: selected ? colors.accent : 'transparent', alignItems: 'center', justifyContent: 'center', opacity: disabled ? 0.35 : 1 }}>
+                    <Text style={{ color: selected ? colors.onAccent : disabled ? colors.muted : colors.text, fontWeight: selected ? '800' : '500' }}>{day}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            <Pressable accessibilityRole="button" onPress={() => setVisible(false)} style={{ minHeight: 44, alignItems: 'center', justifyContent: 'center' }}>
+              <Text style={{ color: colors.accent, fontWeight: '700' }}>Cancel</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
+    </>
+  );
+}
+
+const tripCurrencyOptions = [
+  'AED', 'AUD', 'BDT', 'BRL', 'CAD', 'CHF', 'CNY', 'CZK', 'DKK', 'EGP', 'EUR', 'GBP',
+  'HKD', 'HUF', 'IDR', 'ILS', 'INR', 'ISK', 'JPY', 'KRW', 'LKR', 'MAD', 'MXN', 'MYR',
+  'NOK', 'NZD', 'PHP', 'PLN', 'SEK', 'SGD', 'THB', 'TRY', 'TWD', 'USD', 'VND', 'ZAR',
+];
+
 export function TripPlannerScreen({ navigation }: TripProps) {
   const { colors, spacing, radii, typography } = useTheme();
   const { width } = useWindowDimensions();
@@ -35,18 +140,23 @@ export function TripPlannerScreen({ navigation }: TripProps) {
   const countries = useAppSelector(state => state.countries.items);
   const [trips, setTrips] = useState<Trip[]>([]);
   const [name, setName] = useState('');
-  const [countryCode, setCountryCode] = useState('');
+  const [countryCodes, setCountryCodes] = useState<string[]>([]);
+  const [countryPickerVisible, setCountryPickerVisible] = useState(false);
+  const [countrySearch, setCountrySearch] = useState('');
+  const [manualCountryCode, setManualCountryCode] = useState('');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [budget, setBudget] = useState('');
   const [currency, setCurrency] = useState('USD');
-  const [travellers, setTravellers] = useState('1');
+  const [customCurrency, setCustomCurrency] = useState('');
+  const [customCurrencyVisible, setCustomCurrencyVisible] = useState(false);
+  const [travellers, setTravellers] = useState(1);
   const [accommodation, setAccommodation] = useState('');
   const [transport, setTransport] = useState('');
   const [notes, setNotes] = useState('');
   const [editingTripId, setEditingTripId] = useState<string | null>(null);
   const [activityTitle, setActivityTitle] = useState('');
-  const [activityDay, setActivityDay] = useState('1');
+  const [activityDay, setActivityDay] = useState(1);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -64,7 +174,7 @@ export function TripPlannerScreen({ navigation }: TripProps) {
       setError('End date must be on or after the start date.');
       return;
     }
-    const travellerCount = Number(travellers);
+    const travellerCount = travellers;
     if (!Number.isInteger(travellerCount) || travellerCount < 1 || travellerCount > 100) {
       setError('Travellers must be a whole number from 1 to 100.');
       return;
@@ -78,9 +188,10 @@ export function TripPlannerScreen({ navigation }: TripProps) {
       setError('Budget must be a non-negative amount.');
       return;
     }
-    const countryCodes = countryCode
-      ? countryCode.split(',').map(code => code.trim().toUpperCase()).filter(code => /^[A-Z]{3}$/.test(code))
-      : countries.slice(0, 1).map(country => country.cca3);
+    if (!countryCodes.length) {
+      setError('Choose at least one destination country.');
+      return;
+    }
     const existingTrip = trips.find(item => item.id === editingTripId);
     const trip: Trip = {
       ...(existingTrip ?? {}),
@@ -103,12 +214,12 @@ export function TripPlannerScreen({ navigation }: TripProps) {
     try {
       setTrips(await saveTrip(ownerId, trip));
       setName('');
-      setCountryCode('');
+      setCountryCodes([]);
       setStartDate('');
       setEndDate('');
       setBudget('');
       setCurrency('USD');
-      setTravellers('1');
+      setTravellers(1);
       setAccommodation('');
       setTransport('');
       setNotes('');
@@ -117,6 +228,29 @@ export function TripPlannerScreen({ navigation }: TripProps) {
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'The trip could not be saved.');
     }
+  }
+
+  function addManualCountryCode() {
+    const code = manualCountryCode.trim().toUpperCase();
+    if (!/^[A-Z]{3}$/.test(code)) {
+      setError('Enter a valid three-letter country code.');
+      return;
+    }
+    setCountryCodes(current => current.includes(code) ? current : [...current, code]);
+    setManualCountryCode('');
+    setError(null);
+  }
+
+  function applyCustomCurrency() {
+    const code = customCurrency.trim().toUpperCase();
+    if (!/^[A-Z]{3}$/.test(code)) {
+      setError('Use a three-letter currency code.');
+      return;
+    }
+    setCurrency(code);
+    setCustomCurrency('');
+    setCustomCurrencyVisible(false);
+    setError(null);
   }
 
   async function removeTrip(tripId: string) {
@@ -131,12 +265,12 @@ export function TripPlannerScreen({ navigation }: TripProps) {
   function startEditing(trip: Trip) {
     setEditingTripId(trip.id);
     setName(trip.name);
-    setCountryCode(trip.countryCodes.join(','));
+    setCountryCodes(trip.countryCodes);
     setStartDate(trip.startDate);
     setEndDate(trip.endDate);
     setBudget(String(trip.budget));
     setCurrency(trip.currency);
-    setTravellers(String(trip.travellers));
+    setTravellers(trip.travellers);
     setAccommodation(trip.accommodation);
     setTransport(trip.transport);
     setNotes(trip.notes);
@@ -145,12 +279,12 @@ export function TripPlannerScreen({ navigation }: TripProps) {
   function cancelEditing() {
     setEditingTripId(null);
     setName('');
-    setCountryCode('');
+    setCountryCodes([]);
     setStartDate('');
     setEndDate('');
     setBudget('');
     setCurrency('USD');
-    setTravellers('1');
+    setTravellers(1);
     setAccommodation('');
     setTransport('');
     setNotes('');
@@ -168,7 +302,7 @@ export function TripPlannerScreen({ navigation }: TripProps) {
   }
 
   async function addActivity(tripId: string) {
-    const day = Math.max(1, Number(activityDay) || 1);
+    const day = Math.max(1, activityDay);
     if (!activityTitle.trim()) return;
     await updateActivities(tripId, trip => ({
       ...trip,
@@ -217,15 +351,51 @@ export function TripPlannerScreen({ navigation }: TripProps) {
       <View style={{ borderRadius: radii[20], backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, padding: spacing[16], gap: spacing[12] }}>
         <Text style={{ color: colors.text, fontFamily: typography.heading, fontSize: 20, fontWeight: '700' }}>{editingTripId ? 'Edit trip' : 'Create trip'}</Text>
         <TextInput value={name} onChangeText={setName} placeholder="Trip name" placeholderTextColor={colors.secondary} style={{ height: 48, borderRadius: radii[12], borderWidth: 1, borderColor: colors.border, color: colors.text, paddingHorizontal: 14 }} />
-        <TextInput value={countryCode} onChangeText={setCountryCode} placeholder="Country codes, comma separated (for example JPN, KOR)" placeholderTextColor={colors.secondary} autoCapitalize="characters" style={{ height: 48, borderRadius: radii[12], borderWidth: 1, borderColor: colors.border, color: colors.text, paddingHorizontal: 14 }} />
+        <Pressable accessibilityRole="button" accessibilityLabel="Choose trip destination countries" onPress={() => setCountryPickerVisible(true)} style={{ minHeight: 48, borderRadius: radii[12], borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, paddingHorizontal: 14, justifyContent: 'center' }}>
+          <Text style={{ color: countryCodes.length ? colors.text : colors.secondary }}>
+            {countryCodes.length
+              ? countryCodes.map(code => countries.find(country => country.cca3 === code)?.name.common ?? code).join(' · ')
+              : 'Choose one or more destination countries'}
+          </Text>
+        </Pressable>
         <View style={{ flexDirection: 'row', gap: 8 }}>
-          <TextInput value={startDate} onChangeText={setStartDate} placeholder="Start YYYY-MM-DD" placeholderTextColor={colors.secondary} style={{ flex: 1, height: 48, borderRadius: radii[12], borderWidth: 1, borderColor: colors.border, color: colors.text, paddingHorizontal: 14 }} />
-          <TextInput value={endDate} onChangeText={setEndDate} placeholder="End YYYY-MM-DD" placeholderTextColor={colors.secondary} style={{ flex: 1, height: 48, borderRadius: radii[12], borderWidth: 1, borderColor: colors.border, color: colors.text, paddingHorizontal: 14 }} />
+          <DateSelectField label="Start date" value={startDate} onChange={setStartDate} />
+          <DateSelectField label="End date" value={endDate} {...(startDate ? { minimumDate: startDate } : {})} onChange={setEndDate} />
         </View>
-        <TextInput value={budget} onChangeText={setBudget} placeholder="Travel budget (USD)" placeholderTextColor={colors.secondary} keyboardType="decimal-pad" style={{ height: 48, borderRadius: radii[12], borderWidth: 1, borderColor: colors.border, color: colors.text, paddingHorizontal: 14 }} />
-        <View style={{ flexDirection: 'row', gap: 8 }}>
-          <TextInput value={travellers} onChangeText={setTravellers} placeholder="Travellers" placeholderTextColor={colors.secondary} keyboardType="number-pad" style={{ flex: 1, height: 48, borderRadius: radii[12], borderWidth: 1, borderColor: colors.border, color: colors.text, paddingHorizontal: 14 }} />
-          <TextInput value={currency} onChangeText={value => setCurrency(value.toUpperCase())} placeholder="Currency" placeholderTextColor={colors.secondary} autoCapitalize="characters" maxLength={3} style={{ width: 96, height: 48, borderRadius: radii[12], borderWidth: 1, borderColor: colors.border, color: colors.text, paddingHorizontal: 14 }} />
+        <TextInput value={budget} onChangeText={setBudget} placeholder={`Travel budget (${currency})`} placeholderTextColor={colors.secondary} keyboardType="decimal-pad" style={{ height: 48, borderRadius: radii[12], borderWidth: 1, borderColor: colors.border, color: colors.text, paddingHorizontal: 14 }} />
+        <Text style={{ color: colors.secondary, fontSize: 11 }}>Budget currency</Text>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+          {Array.from(new Set([...tripCurrencyOptions, currency])).map(code => (
+            <Pressable key={code} accessibilityRole="button" accessibilityState={{ selected: currency === code }} onPress={() => {
+              setCurrency(code);
+              setCustomCurrencyVisible(false);
+            }} style={{ minHeight: 40, borderRadius: radii.pill, borderWidth: 1, borderColor: currency === code ? colors.accent : colors.border, backgroundColor: currency === code ? colors.accent : colors.surface, paddingHorizontal: 12, justifyContent: 'center' }}>
+              <Text style={{ color: currency === code ? colors.onAccent : colors.text, fontSize: 12, fontWeight: '700' }}>{code}</Text>
+            </Pressable>
+          ))}
+          <Pressable accessibilityRole="button" onPress={() => setCustomCurrencyVisible(value => !value)} style={{ minHeight: 40, borderRadius: radii.pill, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 12, justifyContent: 'center' }}>
+            <Text style={{ color: colors.text, fontSize: 12 }}>Other…</Text>
+          </Pressable>
+        </ScrollView>
+        {customCurrencyVisible ? (
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <TextInput value={customCurrency} onChangeText={value => setCustomCurrency(value.replace(/[^a-zA-Z]/g, '').slice(0, 3).toUpperCase())} placeholder="Other 3-letter code" placeholderTextColor={colors.secondary} accessibilityLabel="Custom trip currency code" autoCapitalize="characters" maxLength={3} style={{ flex: 1, height: 44, borderRadius: radii[12], borderWidth: 1, borderColor: colors.border, color: colors.text, paddingHorizontal: 12 }} />
+            <Pressable accessibilityRole="button" onPress={applyCustomCurrency} style={{ minHeight: 44, paddingHorizontal: 14, borderRadius: radii[12], backgroundColor: colors.accent, justifyContent: 'center' }}>
+              <Text style={{ color: colors.onAccent, fontWeight: '700' }}>Use</Text>
+            </Pressable>
+          </View>
+        ) : null}
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 48, borderRadius: radii[12], borderWidth: 1, borderColor: colors.border, paddingHorizontal: 12 }}>
+          <Text style={{ color: colors.secondary }}>Travellers</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Remove one traveller" disabled={travellers <= 1} onPress={() => setTravellers(value => Math.max(1, value - 1))} style={{ width: 40, height: 40, alignItems: 'center', justifyContent: 'center' }}>
+              <Text style={{ color: travellers <= 1 ? colors.muted : colors.accent, fontSize: 20 }}>−</Text>
+            </Pressable>
+            <Text accessibilityLabel={`${travellers} travellers`} style={{ color: colors.text, fontWeight: '700' }}>{travellers}</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel="Add one traveller" disabled={travellers >= 100} onPress={() => setTravellers(value => Math.min(100, value + 1))} style={{ width: 40, height: 40, alignItems: 'center', justifyContent: 'center' }}>
+              <Text style={{ color: travellers >= 100 ? colors.muted : colors.accent, fontSize: 20 }}>+</Text>
+            </Pressable>
+          </View>
         </View>
         <TextInput value={accommodation} onChangeText={setAccommodation} placeholder="Accommodation details" placeholderTextColor={colors.secondary} style={{ height: 48, borderRadius: radii[12], borderWidth: 1, borderColor: colors.border, color: colors.text, paddingHorizontal: 14 }} />
         <TextInput value={transport} onChangeText={setTransport} placeholder="Transport details" placeholderTextColor={colors.secondary} style={{ height: 48, borderRadius: radii[12], borderWidth: 1, borderColor: colors.border, color: colors.text, paddingHorizontal: 14 }} />
@@ -247,8 +417,14 @@ export function TripPlannerScreen({ navigation }: TripProps) {
             <Text style={{ color: colors.secondary }}>{trip.startDate} → {trip.endDate}</Text>
             <Text style={{ color: colors.secondary, fontSize: 12 }}>{trip.countryCodes.join(' · ') || 'No country selected'} · {trip.budget} {trip.currency}</Text>
             {trip.notes ? <Text style={{ color: colors.secondary }}>{trip.notes}</Text> : null}
-            <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
-              <TextInput value={activityDay} onChangeText={setActivityDay} keyboardType="number-pad" placeholder="Day" placeholderTextColor={colors.secondary} style={{ width: 70, height: 44, borderRadius: radii[12], borderWidth: 1, borderColor: colors.border, color: colors.text, textAlign: 'center' }} />
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4 }}>
+              <Pressable accessibilityRole="button" accessibilityLabel="Previous itinerary day" disabled={activityDay <= 1} onPress={() => setActivityDay(day => Math.max(1, day - 1))} style={{ width: 40, height: 44, borderRadius: radii[12], borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' }}>
+                <Text style={{ color: activityDay <= 1 ? colors.muted : colors.accent }}>−</Text>
+              </Pressable>
+              <Text accessibilityLabel={`Itinerary day ${activityDay}`} style={{ color: colors.text }}>Day {activityDay}</Text>
+              <Pressable accessibilityRole="button" accessibilityLabel="Next itinerary day" onPress={() => setActivityDay(day => day + 1)} style={{ width: 40, height: 44, borderRadius: radii[12], borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' }}>
+                <Text style={{ color: colors.accent }}>+</Text>
+              </Pressable>
               <TextInput value={activityTitle} onChangeText={setActivityTitle} placeholder="Activity" placeholderTextColor={colors.secondary} style={{ flex: 1, height: 44, borderRadius: radii[12], borderWidth: 1, borderColor: colors.border, color: colors.text, paddingHorizontal: 12 }} />
               <Pressable accessibilityRole="button" onPress={() => void addActivity(trip.id)} style={{ minWidth: 44, minHeight: 44, borderRadius: radii[12], backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center' }}>
                 <Text style={{ color: colors.onAccent, fontWeight: '800' }}>+</Text>
@@ -312,6 +488,41 @@ export function TripPlannerScreen({ navigation }: TripProps) {
           </View>
         ) : null}
       </View>
+      <Modal visible={countryPickerVisible} transparent animationType="fade" onRequestClose={() => setCountryPickerVisible(false)}>
+        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.78)', justifyContent: 'center', padding: spacing[20] }}>
+          <View style={{ maxHeight: '85%', borderRadius: radii[24], backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, padding: spacing[20], gap: spacing[12] }}>
+            <Text style={{ color: colors.text, fontFamily: typography.heading, fontSize: 20, fontWeight: '700' }}>Choose destination countries</Text>
+            <TextInput value={countrySearch} onChangeText={setCountrySearch} placeholder="Search countries" placeholderTextColor={colors.secondary} accessibilityLabel="Search destination countries" style={{ height: 44, borderRadius: radii[12], borderWidth: 1, borderColor: colors.border, color: colors.text, paddingHorizontal: 12 }} />
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <TextInput value={manualCountryCode} onChangeText={value => setManualCountryCode(value.replace(/[^a-zA-Z]/g, '').slice(0, 3).toUpperCase())} placeholder="Other 3-letter code" placeholderTextColor={colors.secondary} accessibilityLabel="Custom country code" autoCapitalize="characters" maxLength={3} style={{ flex: 1, height: 44, borderRadius: radii[12], borderWidth: 1, borderColor: colors.border, color: colors.text, paddingHorizontal: 12 }} />
+              <Pressable accessibilityRole="button" onPress={addManualCountryCode} style={{ minHeight: 44, paddingHorizontal: 14, borderRadius: radii[12], backgroundColor: colors.accent, justifyContent: 'center' }}>
+                <Text style={{ color: colors.onAccent, fontWeight: '700' }}>Add code</Text>
+              </Pressable>
+            </View>
+            <ScrollView>
+              {countries
+                .filter(country => country.name.common.toLowerCase().includes(countrySearch.trim().toLowerCase()))
+                .map(country => {
+                  const selected = countryCodes.includes(country.cca3);
+                  return (
+                    <Pressable key={country.cca3} accessibilityRole="checkbox" accessibilityState={{ checked: selected }} onPress={() => setCountryCodes(current => selected
+                      ? current.filter(code => code !== country.cca3)
+                      : [...current, country.cca3])} style={{ minHeight: 46, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: 1, borderBottomColor: colors.border }}>
+                      <Text style={{ color: selected ? colors.accent : colors.text, fontWeight: selected ? '700' : '500' }}>{country.name.common}</Text>
+                      <Text style={{ color: colors.accent }}>{selected ? 'Selected' : 'Select'}</Text>
+                    </Pressable>
+                  );
+                })}
+            </ScrollView>
+            <Pressable accessibilityRole="button" onPress={() => {
+              setCountryPickerVisible(false);
+              setCountrySearch('');
+            }} style={{ minHeight: 44, alignItems: 'center', justifyContent: 'center' }}>
+              <Text style={{ color: colors.accent, fontWeight: '700' }}>Done ({countryCodes.length})</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
     </ScrollView>
   );
 }
@@ -337,6 +548,18 @@ export function OfflinePacksScreen({ navigation }: PackProps) {
   }, [ownerId]);
 
   const storageBytes = packs.reduce((total, pack) => total + JSON.stringify(pack).length * 2, 0);
+
+  async function chooseStorageLimit(limitMb: number) {
+    setStorageLimitMb(String(limitMb));
+    try {
+      await AsyncStorage.setItem(`terraquest.destination-pack-limit.v1.${ownerId}`, String(limitMb));
+      setStorageError(null);
+    } catch (cause) {
+      setStorageError(cause instanceof Error
+        ? `Storage limit could not be saved: ${cause.message}`
+        : 'Storage limit could not be saved.');
+    }
+  }
 
   async function downloadPack() {
     const country = countries.find(item => item.cca3 === selectedCode);
@@ -437,6 +660,14 @@ export function OfflinePacksScreen({ navigation }: PackProps) {
         <Text style={{ color: colors.secondary, fontSize: 12 }}>
           Estimated pack content: {(storageBytes / (1024 * 1024)).toFixed(2)} MB · configured pack limit {storageLimitMb} MB. This JSON-size estimate excludes database overhead. No verified cultural data, weather forecast or map tiles are bundled; English source phrases and cached reference rates are included when available.
         </Text>
+        <Text style={{ color: colors.secondary, fontSize: 11 }}>Quick storage limits (MB)</Text>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+          {[25, 50, 100, 250, 512].map(limit => (
+            <Pressable key={limit} accessibilityRole="button" accessibilityState={{ selected: storageLimitMb === String(limit) }} onPress={() => void chooseStorageLimit(limit)} style={{ minHeight: 40, borderRadius: radii.pill, borderWidth: 1, borderColor: storageLimitMb === String(limit) ? colors.accent : colors.border, backgroundColor: storageLimitMb === String(limit) ? colors.accent : colors.surface, paddingHorizontal: 12, justifyContent: 'center' }}>
+              <Text style={{ color: storageLimitMb === String(limit) ? colors.onAccent : colors.text, fontSize: 12, fontWeight: '700' }}>{limit} MB</Text>
+            </Pressable>
+          ))}
+        </ScrollView>
         <TextInput value={storageLimitMb} onChangeText={setStorageLimitMb} onEndEditing={() => {
           const value = Number(storageLimitMb);
           if (Number.isInteger(value) && value >= 1 && value <= 512) {

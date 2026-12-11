@@ -78,3 +78,39 @@ export class CreateSavedPlaceDto {
   @IsOptional() @IsNumber() @Min(0) @Max(5)
   rating?: number;
 }
+
+export class CreateEmergencyContactDto {
+  @IsString() @MinLength(1) @MaxLength(64) @Matches(/^[a-zA-Z0-9._:-]+$/)
+  clientMutationId!: string;
+  @IsString() @MinLength(1) @MaxLength(80)
+  label!: string;
+  @IsString() @Matches(/^[0-9+().\-\s]{5,32}$/)
+  phone!: string;
+}
+
+export class UpdateEmergencyContactDto {
+  @IsString() @MinLength(1) @MaxLength(80)
+  label!: string;
+  @IsString() @Matches(/^[0-9+().\-\s]{5,32}$/)
+  phone!: string;
+}
+
+export class CreateTravelJournalEntryDto {
+  @IsString() @MinLength(1) @MaxLength(64) @Matches(/^[a-zA-Z0-9._:-]+$/)
+  clientMutationId!: string;
+  @IsString() @MinLength(1) @MaxLength(160)
+  title!: string;
+  @IsString() @MinLength(1) @MaxLength(20000)
+  body!: string;
+  @IsDateString()
+  visitedAt!: string;
+}
+
+export class UpdateTravelJournalEntryDto {
+  @IsString() @MinLength(1) @MaxLength(160)
+  title!: string;
+  @IsString() @MinLength(1) @MaxLength(20000)
+  body!: string;
+  @IsDateString()
+  visitedAt!: string;
+}
