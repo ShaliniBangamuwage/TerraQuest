@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
+import { Modal, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { Feather } from '@expo/vector-icons';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../../navigation/types';
 import { useAppSelector } from '../../app/hooks';
@@ -20,6 +21,8 @@ export function CompareCountriesScreen(_props: Props) {
     countries[0]?.cca3 ?? null,
     countries[1]?.cca3 ?? null,
   ]);
+  const [selectorVisible, setSelectorVisible] = useState(false);
+  const [countrySearch, setCountrySearch] = useState('');
   const selectedCodes: [string | null, string | null] = [
     selected[0] ?? countries[0]?.cca3 ?? null,
     selected[1] ?? countries[1]?.cca3 ?? null,
@@ -57,7 +60,20 @@ export function CompareCountriesScreen(_props: Props) {
       return next;
     });
     setActiveSlot(current => current === 0 ? 1 : 0);
+    setCountrySearch('');
+    setSelectorVisible(false);
   }
+
+  const filteredCountries = countries.filter(country => {
+    const search = countrySearch.trim().toLocaleLowerCase();
+    return !search || [
+      country.name.common,
+      country.name.official,
+      country.cca3,
+      country.capital?.join(' '),
+      country.region,
+    ].some(value => value?.toLocaleLowerCase().includes(search));
+  });
 
   return (
     <ScrollView style={{ flex: 1, backgroundColor: colors.background }} contentContainerStyle={{ width: '100%', maxWidth: layout.contentMaxWidth, alignSelf: 'center', padding: layout.gutter, gap: spacing[20], paddingBottom: 112 }}>
@@ -92,13 +108,86 @@ export function CompareCountriesScreen(_props: Props) {
         </View>
       )}
       <Text style={{ color: colors.text, fontFamily: typography.heading, fontSize: 20 }}>Select destination {activeSlot === 0 ? 'A' : 'B'}</Text>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing[8] }}>
-        {countries.map(country => (
-          <Pressable key={country.cca3} onPress={() => choose(country.cca3)} style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 14, borderRadius: radii.pill, backgroundColor: selected.includes(country.cca3) ? colors.accent : colors.surface, borderWidth: 1, borderColor: selected.includes(country.cca3) ? colors.accent : colors.border }}>
-            <Text style={{ color: selected.includes(country.cca3) ? colors.onAccent : colors.text, fontWeight: '700' }}>{country.name.common}</Text>
-          </Pressable>
-        ))}
+      <View style={{ flexDirection: 'row', gap: spacing[12] }}>
+        {([0, 1] as const).map(slot => {
+          const country = pair[slot];
+          return (
+            <Pressable
+              key={slot}
+              accessibilityRole="button"
+              accessibilityLabel={`Choose destination ${slot === 0 ? 'A' : 'B'}${country ? `, currently ${country.name.common}` : ''}`}
+              accessibilityState={{ expanded: selectorVisible && activeSlot === slot }}
+              onPress={() => {
+                setActiveSlot(slot);
+                setCountrySearch('');
+                setSelectorVisible(true);
+              }}
+              style={{ flex: 1, minHeight: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 14, borderRadius: radii[12], backgroundColor: colors.surface, borderWidth: 1, borderColor: activeSlot === slot ? colors.accent : colors.border }}
+            >
+              <View>
+                <Text style={{ color: colors.secondary, fontSize: 10, fontFamily: typography.mono }}>DESTINATION {slot === 0 ? 'A' : 'B'}</Text>
+                <Text numberOfLines={1} style={{ maxWidth: 130, color: colors.text, fontWeight: '700', marginTop: 3 }}>{country?.name.common ?? 'Choose country'}</Text>
+              </View>
+              <Feather name="chevron-down" size={18} color={colors.accent} />
+            </Pressable>
+          );
+        })}
       </View>
+      <Modal visible={selectorVisible} transparent animationType="fade" onRequestClose={() => {
+        setSelectorVisible(false);
+        setCountrySearch('');
+      }}>
+        <View style={{ flex: 1, justifyContent: 'center', padding: spacing[20], backgroundColor: 'rgba(0,0,0,0.78)' }}>
+          <View style={{ maxHeight: '85%', borderRadius: radii[24], backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, padding: spacing[16], gap: spacing[12] }}>
+            <Text style={{ color: colors.text, fontFamily: typography.heading, fontSize: 20, fontWeight: '700' }}>
+              Choose destination {activeSlot === 0 ? 'A' : 'B'}
+            </Text>
+            <TextInput
+              accessibilityLabel="Search countries"
+              autoCapitalize="none"
+              autoCorrect={false}
+              onChangeText={setCountrySearch}
+              placeholder="Search countries or capitals"
+              placeholderTextColor={colors.secondary}
+              value={countrySearch}
+              style={{ minHeight: 48, borderRadius: radii[12], borderWidth: 1, borderColor: colors.border, color: colors.text, paddingHorizontal: 14 }}
+            />
+            <ScrollView keyboardShouldPersistTaps="handled" style={{ flexShrink: 1 }}>
+              {filteredCountries.map(country => {
+                const isSelected = selectedCodes[activeSlot] === country.cca3;
+                const usedByOtherSlot = selectedCodes[1 - activeSlot] === country.cca3;
+                return (
+                  <Pressable
+                    key={country.cca3}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: isSelected, disabled: usedByOtherSlot }}
+                    disabled={usedByOtherSlot}
+                    onPress={() => choose(country.cca3)}
+                    style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, borderBottomWidth: 1, borderBottomColor: colors.border, opacity: usedByOtherSlot ? 0.45 : 1 }}
+                  >
+                    <View>
+                      <Text style={{ color: colors.text, fontWeight: isSelected ? '700' : '500' }}>{country.name.common}</Text>
+                      <Text style={{ color: colors.secondary, fontSize: 11 }}>{country.capital?.[0] ?? country.region}</Text>
+                    </View>
+                    <Text style={{ color: isSelected ? colors.accent : colors.secondary, fontWeight: '700' }}>
+                      {isSelected ? 'Selected' : usedByOtherSlot ? 'In use' : 'Select'}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+              {filteredCountries.length === 0 ? (
+                <Text style={{ color: colors.secondary, padding: spacing[16] }}>No matching countries found.</Text>
+              ) : null}
+            </ScrollView>
+            <Pressable accessibilityRole="button" onPress={() => {
+              setSelectorVisible(false);
+              setCountrySearch('');
+            }} style={{ minHeight: 44, alignItems: 'center', justifyContent: 'center' }}>
+              <Text style={{ color: colors.accent, fontWeight: '700' }}>Close</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
     </ScrollView>
   );
 }
