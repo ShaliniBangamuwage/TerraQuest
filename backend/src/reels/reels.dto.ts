@@ -1,16 +1,14 @@
 import { ReelInteractionType } from '@prisma/client';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
   IsBoolean,
-  IsEnum,
   IsInt,
   IsNumber,
   IsOptional,
   IsString,
-  IsUUID,
   Matches,
   Max,
   MaxLength,
@@ -33,18 +31,28 @@ export class ReelFeedQueryDto {
 }
 
 export class ReelInteractionDto {
-  @IsUUID()
+  @Transform(({ value }) => typeof value === 'string' ? value.slice(0, 64) : '')
+  @IsString()
+  @MaxLength(64)
   idempotencyKey!: string;
 
-  @IsEnum(ReelInteractionType)
+  @Transform(({ value }) => typeof value === 'string' ? value.trim().toUpperCase() : '')
+  @IsString()
+  @MaxLength(40)
   event!: ReelInteractionType;
 
   @IsOptional()
+  @Transform(({ value }) => typeof value === 'number' ? String(value) : value)
   @IsString()
-  @Matches(/^\d{1,20}$/)
+  @Matches(/^(?:\d{1,20}|pixabay-\d{1,20})$/)
   providerId?: string;
 
   @IsOptional()
+  @Transform(({ value }) => {
+    if (typeof value !== 'string') return undefined;
+    const normalized = value.toUpperCase();
+    return /^[A-Z]{3}$/.test(normalized) ? normalized : undefined;
+  })
   @IsString()
   @Matches(/^[A-Z]{3}$/)
   countryCode?: string;
@@ -70,6 +78,10 @@ export class ReelInteractionDto {
   searchQuery?: string;
 
   @IsOptional()
+  @Transform(({ value }) => {
+    const numeric = typeof value === 'number' ? value : Number(value);
+    return Number.isFinite(numeric) ? Math.max(0, Math.min(120_000, Math.round(numeric))) : undefined;
+  })
   @Type(() => Number)
   @IsInt()
   @Min(0)
@@ -77,6 +89,10 @@ export class ReelInteractionDto {
   watchDurationMs?: number;
 
   @IsOptional()
+  @Transform(({ value }) => {
+    const numeric = typeof value === 'number' ? value : Number(value);
+    return Number.isFinite(numeric) ? Math.max(0, Math.min(100, numeric)) : undefined;
+  })
   @Type(() => Number)
   @IsNumber()
   @Min(0)
@@ -84,7 +100,8 @@ export class ReelInteractionDto {
   completionPercentage?: number;
 
   @IsOptional()
-  @IsUUID()
+  @IsString()
+  @MaxLength(64)
   feedSessionId?: string;
 }
 
