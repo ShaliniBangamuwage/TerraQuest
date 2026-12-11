@@ -40,6 +40,7 @@ import { useTheme } from '../../theme/ThemeProvider';
 import { useTerraMindAssistant } from '../terraMind/TerraMindAssistantContext';
 import { BrandHeader } from '../../shared/components/ExpeditionUI';
 import { getLayout } from '../../theme/tokens';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 type Props = CompositeScreenProps<
   BottomTabScreenProps<AppTabParamList, 'TerraReels'>,
@@ -286,6 +287,7 @@ function ReelSoundtrack({
 export function TerraReelsScreen({ navigation }: Props) {
   const userId = useAppSelector(state => state.auth.user?.id ?? 'guest');
   const { colors, spacing, radii, typography } = useTheme();
+  const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const layout = getLayout(width);
   const focused = useIsFocused();
@@ -939,7 +941,7 @@ export function TerraReelsScreen({ navigation }: Props) {
                 </View>
               ) : null}
               {online ? (
-                <Pressable accessibilityRole="button" accessibilityLabel={paused ? 'Resume video' : 'Pause video'} onPress={handleTap} style={{ position: 'absolute', top: 56, right: 56, bottom: 126, left: 0 }} />
+                <Pressable accessibilityRole="button" accessibilityLabel={paused ? 'Resume video' : 'Pause video'} onPress={handleTap} style={{ position: 'absolute', top: Math.max(56, insets.top + 44), right: 56, bottom: Math.max(126, insets.bottom + 96), left: 0 }} />
               ) : null}
               {online && playbackLoading && !playbackError ? (
                 <View pointerEvents="none" style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, alignItems: 'center', justifyContent: 'center' }}>
@@ -976,15 +978,15 @@ export function TerraReelsScreen({ navigation }: Props) {
                   if (soundtrack) setSoundtrackMuted(value => !value);
                   else setMuted(value => !value);
                 }}
-                style={{ position: 'absolute', top: 14, right: 14, minWidth: 44, height: 40, paddingHorizontal: spacing[8], borderRadius: radii[14], backgroundColor: 'rgba(7,12,10,0.78)', alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: spacing[8] }}
+                style={{ position: 'absolute', top: Math.max(14, insets.top + 8), right: 14, minWidth: 44, minHeight: 44, paddingHorizontal: spacing[8], borderRadius: radii[14], backgroundColor: 'rgba(7,12,10,0.78)', alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: spacing[8] }}
               >
                 <Feather name={(soundtrack ? soundtrackMuted : muted) ? 'volume-x' : 'volume-2'} size={18} color="#FFFFFF" />
                 <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '700' }}>{(soundtrack ? soundtrackMuted : muted) ? 'Sound off · tap' : 'Sound on'}</Text>
               </Pressable>
-              <Pressable accessibilityRole="button" accessibilityLabel={soundtrack ? 'Change or remove licensed soundtrack' : 'Choose a licensed soundtrack'} onPress={() => void openSoundtrackPicker(reel)} style={{ position: 'absolute', top: 14, right: 132, width: 40, height: 40, borderRadius: radii[14], backgroundColor: soundtrack ? colors.accent : 'rgba(7,12,10,0.78)', alignItems: 'center', justifyContent: 'center' }}>
+              <Pressable accessibilityRole="button" accessibilityLabel={soundtrack ? 'Change or remove licensed soundtrack' : 'Choose a licensed soundtrack'} onPress={() => void openSoundtrackPicker(reel)} style={{ position: 'absolute', top: Math.max(14, insets.top + 8), right: 132, width: 44, height: 44, borderRadius: radii[14], backgroundColor: soundtrack ? colors.accent : 'rgba(7,12,10,0.78)', alignItems: 'center', justifyContent: 'center' }}>
                 <Feather name="music" size={19} color={soundtrack ? colors.onAccent : '#FFFFFF'} />
               </Pressable>
-              <View style={{ position: 'absolute', right: 12, bottom: 92, alignItems: 'center', gap: actionGap }}>
+              <View style={{ position: 'absolute', right: 12, bottom: Math.max(92, insets.bottom + 64), alignItems: 'center', gap: actionGap }}>
                 <Pressable accessibilityRole="button" accessibilityLabel={isLiked ? 'Unlike reel' : 'Like reel'} onPress={() => toggleLike(reel)} style={[actionButtonBase, { backgroundColor: 'rgba(7,12,10,0.72)' }]}>
                   <Feather name="heart" size={20} color={isLiked ? colors.accent : '#FFFFFF'} />
                 </Pressable>
@@ -1013,7 +1015,7 @@ export function TerraReelsScreen({ navigation }: Props) {
                   <Feather name="share-2" size={19} color="#FFFFFF" />
                 </Pressable>
               </View>
-              <View style={{ position: 'absolute', left: 16, right: 76, bottom: 16, gap: 7 }}>
+              <View style={{ position: 'absolute', left: 16, right: 76, bottom: Math.max(16, insets.bottom + 12), gap: 7 }}>
                 <Text numberOfLines={2} style={{ color: '#FFFFFF', fontFamily: typography.heading, fontSize: 17, fontWeight: '700' }}>
                   {(reel.countryName ?? reel.tags.slice(0, 3).join(' · ')) || 'A moment from the world'}
                 </Text>
@@ -1057,7 +1059,7 @@ export function TerraReelsScreen({ navigation }: Props) {
         animationType="fade"
         onRequestClose={() => setSoundtrackModalVisible(false)}
       >
-        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.78)', justifyContent: 'center', padding: spacing[20] }}>
+        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.78)', justifyContent: 'center', paddingTop: Math.max(insets.top, spacing[20]), paddingRight: Math.max(insets.right, spacing[20]), paddingBottom: Math.max(insets.bottom, spacing[20]), paddingLeft: Math.max(insets.left, spacing[20]) }}>
           <View style={{ maxHeight: '80%', borderRadius: radii[24], backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, padding: spacing[20], gap: spacing[12] }}>
             <Text style={{ color: colors.accent, fontFamily: typography.mono, fontSize: 10, letterSpacing: 1 }}>CC0 · FREESOUND</Text>
             <Text style={{ color: colors.text, fontFamily: typography.heading, fontSize: 20, fontWeight: '700' }}>Licensed soundtracks</Text>

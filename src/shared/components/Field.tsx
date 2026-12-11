@@ -27,7 +27,7 @@ export function Field({
             fontFamily: typography.body,
           }}
         />
-        {suffix ? <View style={{ position: 'absolute', right: 12 }}>{suffix}</View> : null}
+        {suffix ? <View style={{ position: 'absolute', right: 4, minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}>{suffix}</View> : null}
       </View>
       {error ? (
         <Text accessibilityRole="alert" style={{ color: colors.error, fontFamily: typography.body, fontSize: 12 }}>

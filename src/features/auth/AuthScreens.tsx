@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { AuthStackParamList } from '../../navigation/types';
@@ -34,15 +34,17 @@ function AuthStory({ heading, caption }: { heading: string; caption: string }) {
 
 export function WelcomeScreen({ navigation }: NativeStackScreenProps<AuthStackParamList, 'Welcome'>) {
   const { colors, spacing, typography } = useTheme();
+  const { width } = useWindowDimensions();
+  const titleSize = width < 360 ? 40 : width < 400 ? 44 : 48;
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       <PixabayPhotoImage query="mountain expedition travel landscape" style={{ position: 'absolute', top: 0, right: 0, left: 0, height: '66%', opacity: 0.62 }} />
       <View style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(8,13,11,0.5)' }} />
-      <View style={{ flex: 1, justifyContent: 'flex-end', padding: spacing[24], paddingBottom: spacing[40], gap: spacing[16] }}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, justifyContent: 'flex-end', padding: spacing[24], paddingBottom: spacing[40], gap: spacing[16] }}>
         <BrandHeader />
         <View style={{ minHeight: 180, justifyContent: 'flex-end', gap: spacing[12], marginTop: spacing[40] }}>
           <Text style={{ color: colors.accent, fontFamily: typography.mono, letterSpacing: 1.4, fontSize: 11 }}>YOUR WORLD, OPEN</Text>
-          <Text style={{ color: '#FFFFFF', fontFamily: typography.heading, fontSize: 48, lineHeight: 54, fontWeight: '900' }}>
+          <Text style={{ color: '#FFFFFF', fontFamily: typography.heading, fontSize: titleSize, lineHeight: titleSize * 1.12, fontWeight: '900' }}>
             Discover{'\n'}without limits.
           </Text>
           <Text style={{ color: '#E4E8DE', fontFamily: typography.body, fontSize: 16, lineHeight: 24 }}>
@@ -53,13 +55,15 @@ export function WelcomeScreen({ navigation }: NativeStackScreenProps<AuthStackPa
         <Pressable accessibilityRole="button" onPress={() => navigation.navigate('Register')} style={{ alignItems: 'center', padding: spacing[12] }}>
           <Text style={{ color: '#F4F5EE', fontFamily: typography.body, fontWeight: '700' }}>Begin your expedition · Create an account</Text>
         </Pressable>
-      </View>
+      </ScrollView>
     </View>
   );
 }
 
 export function OnboardingScreen({ navigation }: NativeStackScreenProps<AuthStackParamList, 'Onboarding'>) {
   const { colors, spacing, radii, typography } = useTheme();
+  const { width } = useWindowDimensions();
+  const titleSize = width < 360 ? 28 : width < 400 ? 32 : 36;
   const [step, setStep] = useState(0);
   const slides = [
     {
@@ -84,14 +88,14 @@ export function OnboardingScreen({ navigation }: NativeStackScreenProps<AuthStac
   const slide = slides[step]!;
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.background, padding: spacing[24], justifyContent: 'space-between' }}>
+    <ScrollView style={{ flex: 1, backgroundColor: colors.background }} contentContainerStyle={{ flexGrow: 1, padding: spacing[24], justifyContent: 'space-between' }}>
       <BrandHeader />
       <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', gap: spacing[24] }}>
         <View style={{ width: 112, height: 112, borderRadius: radii.pill, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center' }}>
           <Feather name={slide.icon} size={52} color={colors.onAccent} />
         </View>
         <Text style={{ color: colors.accent, fontFamily: typography.mono, fontSize: 11, letterSpacing: 1.2 }}>{slide.eyebrow}</Text>
-        <Text style={{ color: colors.text, fontFamily: typography.heading, fontSize: 36, lineHeight: 42, fontWeight: '800', textAlign: 'center' }}>{slide.title}</Text>
+        <Text style={{ color: colors.text, fontFamily: typography.heading, fontSize: titleSize, lineHeight: titleSize * 1.2, fontWeight: '800', textAlign: 'center' }}>{slide.title}</Text>
         <Text style={{ maxWidth: 520, color: colors.secondary, fontSize: 16, lineHeight: 24, textAlign: 'center' }}>{slide.body}</Text>
         <View accessibilityRole="tablist" style={{ flexDirection: 'row', gap: 8 }}>
           {slides.map((item, index) => (
@@ -120,7 +124,7 @@ export function OnboardingScreen({ navigation }: NativeStackScreenProps<AuthStac
           </Pressable>
         ) : null}
       </View>
-    </View>
+    </ScrollView>
   );
 }
 
@@ -142,7 +146,8 @@ export function LoginScreen({ navigation }: NativeStackScreenProps<AuthStackPara
   }
 
   return (
-    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: spacing[24], backgroundColor: colors.background }}>
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+    <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'} contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: spacing[24], backgroundColor: colors.background }}>
       <PixabayPhotoImage query="travel road landscape mountain expedition" style={{ position: 'absolute', top: 0, right: 0, left: 0, height: 240, opacity: 0.18 }} />
       <View style={{ width: '100%', maxWidth: isDesktop ? 1120 : 480, alignSelf: 'center', flexDirection: isDesktop ? 'row' : 'column', alignItems: 'center', gap: spacing[32] }}>
       <View style={{ width: '100%', maxWidth: 480, alignSelf: 'center', gap: spacing[20] }}>
@@ -158,7 +163,7 @@ export function LoginScreen({ navigation }: NativeStackScreenProps<AuthStackPara
           onSubmitEditing={submit}
           error={errors.password}
           suffix={
-            <Pressable accessibilityRole="button" accessibilityLabel={visible ? 'Hide password' : 'Show password'} onPress={() => setVisible(value => !value)}>
+            <Pressable accessibilityRole="button" accessibilityLabel={visible ? 'Hide password' : 'Show password'} onPress={() => setVisible(value => !value)} style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}>
               <Feather name={visible ? 'eye-off' : 'eye'} size={20} color={colors.secondary} />
             </Pressable>
           }
@@ -172,6 +177,7 @@ export function LoginScreen({ navigation }: NativeStackScreenProps<AuthStackPara
       {isDesktop ? <AuthStory heading="Let the map surprise you." caption="Thoughtful country guides, local field notes, and one more reason to take the long way around." /> : null}
       </View>
     </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 
@@ -204,7 +210,8 @@ export function RegisterScreen({ navigation }: NativeStackScreenProps<AuthStackP
   }
 
   return (
-    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: spacing[24], backgroundColor: colors.background }}>
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+    <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'} contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: spacing[24], backgroundColor: colors.background }}>
       <PixabayPhotoImage query="coastal village travel journey landscape" style={{ position: 'absolute', top: 0, right: 0, left: 0, height: 260, opacity: 0.18 }} />
       <View style={{ width: '100%', maxWidth: isDesktop ? 1120 : 480, alignSelf: 'center', flexDirection: isDesktop ? 'row' : 'column', alignItems: 'center', gap: spacing[32] }}>
       <View style={{ width: '100%', maxWidth: 480, alignSelf: 'center', gap: spacing[16] }}>
@@ -223,7 +230,7 @@ export function RegisterScreen({ navigation }: NativeStackScreenProps<AuthStackP
           secureTextEntry={!visible}
           error={errors.password}
           textContentType="newPassword"
-          suffix={<Pressable accessibilityRole="button" accessibilityLabel={visible ? 'Hide passwords' : 'Show passwords'} onPress={() => setVisible(value => !value)}><Feather name={visible ? 'eye-off' : 'eye'} size={20} color={colors.secondary} /></Pressable>}
+          suffix={<Pressable accessibilityRole="button" accessibilityLabel={visible ? 'Hide passwords' : 'Show passwords'} onPress={() => setVisible(value => !value)} style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}><Feather name={visible ? 'eye-off' : 'eye'} size={20} color={colors.secondary} /></Pressable>}
         />
         <Field label="Confirm password" value={confirm} onChangeText={setConfirm} secureTextEntry={!visible} textContentType="newPassword" onSubmitEditing={() => void submit()} error={errors.confirm} />
         {error ? <Text accessibilityRole="alert" style={{ color: colors.error }}>{error}</Text> : null}
@@ -235,5 +242,6 @@ export function RegisterScreen({ navigation }: NativeStackScreenProps<AuthStackP
       {isDesktop ? <AuthStory heading="A field journal of your own." caption="Keep the places you love, shape a trip around your curiosities, and carry the atlas with you." /> : null}
       </View>
     </ScrollView>
+    </KeyboardAvoidingView>
   );
 }

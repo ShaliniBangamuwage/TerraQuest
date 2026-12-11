@@ -6,6 +6,7 @@ import { DarkTheme, DefaultTheme, NavigationContainer } from '@react-navigation/
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { Image, Platform, Pressable, ScrollView, StatusBar, useWindowDimensions, View, Text } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Network from 'expo-network';
 import { useAppDispatch, useAppSelector } from '../app/hooks';
 import { clearAuthenticatedUser, restoreSession } from '../features/auth/authSlice';
@@ -64,8 +65,19 @@ const tabLabels: Record<keyof AppTabParamList, string> = {
 };
 
 function AuthNavigator() {
+  const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
   return (
-    <AuthStack.Navigator screenOptions={{ headerShown: false }}>
+    <AuthStack.Navigator screenOptions={{
+      headerShown: false,
+      contentStyle: {
+        backgroundColor: colors.background,
+        paddingTop: insets.top,
+        paddingRight: insets.right,
+        paddingBottom: insets.bottom,
+        paddingLeft: insets.left,
+      },
+    }}>
       <AuthStack.Screen name="Welcome" component={WelcomeScreen} />
       <AuthStack.Screen name="Onboarding" component={OnboardingScreen} />
       <AuthStack.Screen name="Login" component={LoginScreen} />
@@ -192,6 +204,7 @@ function ExpeditionTabBar({ state, descriptors, navigation, insets }: BottomTabB
 
 function MainTabs() {
   const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const { isDesktop } = getLayout(width);
   return (
@@ -203,7 +216,13 @@ function MainTabs() {
         tabBarActiveTintColor: colors.onAccent,
         tabBarInactiveTintColor: colors.secondary,
         tabBarIcon: ({ color, size }) => <Feather name={tabIcons[tabRoute.name]} color={color} size={size} />,
-        sceneStyle: { backgroundColor: colors.background, maxWidth: isDesktop ? undefined : '100%' },
+        sceneStyle: {
+          backgroundColor: colors.background,
+          maxWidth: isDesktop ? undefined : '100%',
+          paddingTop: tabRoute.name === 'TerraReels' ? 0 : insets.top,
+          paddingRight: tabRoute.name === 'TerraReels' ? 0 : insets.right,
+          paddingLeft: tabRoute.name === 'TerraReels' ? 0 : insets.left,
+        },
       })}
     >
       <Tabs.Screen name="Explore" component={HomeScreen} />
@@ -216,6 +235,7 @@ function MainTabs() {
 
 export default function AppNavigator() {
   const { colors, isDark } = useTheme();
+  const insets = useSafeAreaInsets();
   const dispatch = useAppDispatch();
   const { user, restoring } = useAppSelector(state => state.auth);
   const [activeRoute, setActiveRoute] = useState<string | undefined>();
@@ -289,7 +309,7 @@ export default function AppNavigator() {
 
   if (restoring) {
     return (
-      <View accessibilityRole="progressbar" style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.background }}>
+      <View accessibilityRole="progressbar" style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingTop: insets.top, paddingRight: insets.right, paddingBottom: insets.bottom, paddingLeft: insets.left, backgroundColor: colors.background }}>
         <Text style={{ color: colors.text }}>Restoring your expedition…</Text>
       </View>
     );
@@ -297,8 +317,10 @@ export default function AppNavigator() {
 
   return (
     <TerraMindAssistantProvider>
-    <View style={{ flex: 1 }}>
-      <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} />
+    <View style={{ flex: 1, backgroundColor: colors.background }}>
+      <StatusBar
+        barStyle={isDark ? 'light-content' : 'dark-content'}
+      />
       <NavigationContainer
         ref={navigationRef}
         theme={navigationTheme}
@@ -313,13 +335,35 @@ export default function AppNavigator() {
             screenOptions={{
               headerStyle: { backgroundColor: colors.surface },
               headerTintColor: colors.text,
-              contentStyle: { backgroundColor: colors.background },
+              contentStyle: {
+                backgroundColor: colors.background,
+                paddingTop: insets.top,
+                paddingRight: insets.right,
+                paddingBottom: insets.bottom,
+                paddingLeft: insets.left,
+              },
             }}
           >
-            <Stack.Screen name="Main" component={MainTabs} options={{ headerShown: false }} />
+            <Stack.Screen
+              name="Main"
+              component={MainTabs}
+              options={{ headerShown: false, contentStyle: { backgroundColor: colors.background } }}
+            />
             <Stack.Screen name="CountryExplorer" component={ExploreScreen} options={{ headerShown: false }} />
             <Stack.Screen name="Favourites" component={FavouritesScreen} options={{ headerShown: false }} />
-            <Stack.Screen name="CountryDetails" component={CountryDetailsScreen} options={{ headerShown: false }} />
+            <Stack.Screen
+              name="CountryDetails"
+              component={CountryDetailsScreen}
+              options={{
+                headerShown: false,
+                contentStyle: {
+                  backgroundColor: colors.background,
+                  paddingRight: insets.right,
+                  paddingBottom: insets.bottom,
+                  paddingLeft: insets.left,
+                },
+              }}
+            />
             <Stack.Screen name="CompareCountries" component={CompareCountriesScreen} options={{ headerShown: false }} />
             <Stack.Screen name="LiveRadar" component={LiveRadarScreen} options={{ headerShown: false }} />
             <Stack.Screen name="TripPlanner" component={TripPlannerScreen} options={{ headerShown: false }} />

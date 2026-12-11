@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Feather } from '@expo/vector-icons';
-import { Image, Pressable, Text, View, type ImageStyle, type StyleProp, type ViewStyle } from 'react-native';
+import { Image, Pressable, Text, View, useWindowDimensions, type ImageStyle, type StyleProp, type ViewStyle } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useAppSelector } from '../../app/hooks';
@@ -97,12 +97,14 @@ export function ScreenIntro({
   description?: string;
 }) {
   const { colors, spacing, typography } = useTheme();
+  const { width } = useWindowDimensions();
+  const titleSize = width < 360 ? 26 : width < 400 ? 29 : 32;
   return (
     <View style={{ gap: spacing[4] }}>
       <Text style={{ color: colors.accent, fontFamily: typography.mono, fontSize: 11, letterSpacing: 1.2 }}>
         {eyebrow.toUpperCase()}
       </Text>
-      <Text style={{ color: colors.text, fontFamily: typography.heading, fontSize: 32, fontWeight: '700' }}>
+      <Text style={{ color: colors.text, fontFamily: typography.heading, fontSize: titleSize, lineHeight: titleSize * 1.2, fontWeight: '700' }}>
         {title}
       </Text>
       {description ? <Text style={{ color: colors.secondary, lineHeight: 21 }}>{description}</Text> : null}

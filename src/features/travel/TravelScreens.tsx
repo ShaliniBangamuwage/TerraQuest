@@ -7,6 +7,7 @@ import { useAppSelector } from '../../app/hooks';
 import { useTheme } from '../../theme/ThemeProvider';
 import { BrandHeader, ScreenIntro } from '../../shared/components/ExpeditionUI';
 import { getLayout } from '../../theme/tokens';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { offlineTravelPhrases } from '../../services/offlinePhrases';
 import {
   deleteDestinationPack,
@@ -55,6 +56,7 @@ function DateSelectField({
   onChange: (date: string) => void;
 }) {
   const { colors, spacing, radii, typography } = useTheme();
+  const insets = useSafeAreaInsets();
   const [visible, setVisible] = useState(false);
   const [month, setMonth] = useState(() => {
     const initial = parseDateKey(value) ?? new Date();
@@ -85,7 +87,7 @@ function DateSelectField({
         <Text style={{ color: value ? colors.text : colors.secondary, fontSize: 12 }}>{value || `Select ${label.toLowerCase()}`}</Text>
       </Pressable>
       <Modal visible={visible} transparent animationType="fade" onRequestClose={() => setVisible(false)}>
-        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.78)', justifyContent: 'center', padding: spacing[20] }}>
+        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.78)', justifyContent: 'center', paddingTop: Math.max(insets.top, spacing[20]), paddingRight: Math.max(insets.right, spacing[20]), paddingBottom: Math.max(insets.bottom, spacing[20]), paddingLeft: Math.max(insets.left, spacing[20]) }}>
           <View style={{ borderRadius: radii[24], backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, padding: spacing[20], gap: spacing[12] }}>
             <Text style={{ color: colors.text, fontFamily: typography.heading, fontSize: 20, fontWeight: '700' }}>{label}</Text>
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -134,6 +136,7 @@ const tripCurrencyOptions = [
 
 export function TripPlannerScreen({ navigation }: TripProps) {
   const { colors, spacing, radii, typography } = useTheme();
+  const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const layout = getLayout(width);
   const ownerId = useAppSelector(state => state.auth.user?.id ?? 'guest');
@@ -495,7 +498,7 @@ export function TripPlannerScreen({ navigation }: TripProps) {
         ) : null}
       </View>
       <Modal visible={countryPickerVisible} transparent animationType="fade" onRequestClose={() => setCountryPickerVisible(false)}>
-        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.78)', justifyContent: 'center', padding: spacing[20] }}>
+        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.78)', justifyContent: 'center', paddingTop: Math.max(insets.top, spacing[20]), paddingRight: Math.max(insets.right, spacing[20]), paddingBottom: Math.max(insets.bottom, spacing[20]), paddingLeft: Math.max(insets.left, spacing[20]) }}>
           <View style={{ maxHeight: '85%', borderRadius: radii[24], backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, padding: spacing[20], gap: spacing[12] }}>
             <Text style={{ color: colors.text, fontFamily: typography.heading, fontSize: 20, fontWeight: '700' }}>Choose destination countries</Text>
             <TextInput value={countrySearch} onChangeText={setCountrySearch} placeholder="Search countries" placeholderTextColor={colors.secondary} accessibilityLabel="Search destination countries" style={{ height: 44, borderRadius: radii[12], borderWidth: 1, borderColor: colors.border, color: colors.text, paddingHorizontal: 12 }} />

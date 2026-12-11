@@ -8,6 +8,7 @@ import { useAppSelector } from '../../app/hooks';
 import { useTheme } from '../../theme/ThemeProvider';
 import { BrandHeader, ScreenIntro } from '../../shared/components/ExpeditionUI';
 import { getLayout } from '../../theme/tokens';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { offlineTravelPhrases } from '../../services/offlinePhrases';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { authenticatedJson } from '../../services/api/backendApi';
@@ -58,6 +59,7 @@ const translationLanguages = [
 
 export function TranslatorScreen({ navigation }: ToolProps<'Translator'>) {
   const { colors, spacing, radii, typography } = useTheme();
+  const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const layout = getLayout(width);
   const ownerId = useAppSelector(state => state.auth.user?.id ?? 'guest');
@@ -176,7 +178,7 @@ export function TranslatorScreen({ navigation }: ToolProps<'Translator'>) {
         animationType="fade"
         onRequestClose={() => setLanguagePicker(null)}
       >
-        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.78)', justifyContent: 'center', padding: spacing[20] }}>
+        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.78)', justifyContent: 'center', paddingTop: Math.max(insets.top, spacing[20]), paddingRight: Math.max(insets.right, spacing[20]), paddingBottom: Math.max(insets.bottom, spacing[20]), paddingLeft: Math.max(insets.left, spacing[20]) }}>
           <View style={{ maxHeight: '80%', borderRadius: radii[24], backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, padding: spacing[20], gap: spacing[12] }}>
             <Text style={{ color: colors.text, fontFamily: typography.heading, fontSize: 20, fontWeight: '700' }}>
               Choose {languagePicker === 'source' ? 'source' : 'target'} language
