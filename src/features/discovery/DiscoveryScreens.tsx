@@ -159,6 +159,13 @@ export function HomeScreen({ navigation }: TabProps<'Explore'>) {
     { title: 'Compare', detail: 'Find your match', icon: 'layers', action: () => navigation.navigate('CompareCountries') },
     { title: 'Plan', detail: 'Ask TerraMind', icon: 'zap', action: () => openAssistant('Plan a journey using the destinations I am exploring.') },
     { title: 'Atlas', detail: 'Explore the map', icon: 'map', action: () => navigation.navigate('Atlas') },
+    { title: 'Live Radar', detail: 'Places around you', icon: 'navigation', action: () => navigation.navigate('LiveRadar') },
+    { title: 'My Trips', detail: 'Offline itineraries', icon: 'calendar', action: () => navigation.navigate('TripPlanner') },
+    { title: 'Offline Packs', detail: 'Ready when offline', icon: 'download', action: () => navigation.navigate('OfflinePacks') },
+    { title: 'Wallet', detail: 'Track trip spending', icon: 'credit-card', action: () => navigation.navigate('TravelWallet') },
+    { title: 'Translator', detail: 'Phrases & translation', icon: 'message-circle', action: () => navigation.navigate('Translator') },
+    { title: 'Guardian', detail: 'Safety information', icon: 'shield', action: () => navigation.navigate('TravelGuardian') },
+    { title: 'Passport', detail: 'Journeys & diary', icon: 'book-open', action: () => navigation.navigate('DigitalPassport') },
   ];
 
   return (

@@ -23,6 +23,11 @@ import { TerraMindAssistantProvider } from '../features/terraMind/TerraMindAssis
 import { TerraMindAssistantHost } from '../features/terraMind/TerraMindAssistantHost';
 import { useTheme } from '../theme/ThemeProvider';
 import { getLayout } from '../theme/tokens';
+import { LiveRadarScreen } from '../features/radar/LiveRadarScreen';
+import { TripPlannerScreen, OfflinePacksScreen } from '../features/travel/TravelScreens';
+import { TravelWalletScreen } from '../features/wallet/TravelWalletScreen';
+import { syncMutationQueue } from '../services/travelStorage';
+import { DigitalPassportScreen, TranslatorScreen, TravelGuardianScreen } from '../features/tools/SmartToolsScreens';
 import type { AppTabParamList, AuthStackParamList, RootStackParamList } from './types';
 import { navigationRef } from './navigationRef';
 
@@ -232,7 +237,10 @@ export default function AppNavigator() {
       });
     const subscription = Network.addNetworkStateListener(state => {
       const isOffline = state.isConnected !== true;
-      if (initialized && wasOffline && !isOffline) void dispatch(loadFavourites());
+      if (initialized && wasOffline && !isOffline) {
+        void dispatch(loadFavourites());
+        void syncMutationQueue(user.id);
+      }
       wasOffline = isOffline;
     });
     return () => subscription.remove();
@@ -283,6 +291,13 @@ export default function AppNavigator() {
             <Stack.Screen name="Favourites" component={FavouritesScreen} options={{ headerShown: false }} />
             <Stack.Screen name="CountryDetails" component={CountryDetailsScreen} options={{ headerShown: false }} />
             <Stack.Screen name="CompareCountries" component={CompareCountriesScreen} options={{ headerShown: false }} />
+            <Stack.Screen name="LiveRadar" component={LiveRadarScreen} options={{ headerShown: false }} />
+            <Stack.Screen name="TripPlanner" component={TripPlannerScreen} options={{ headerShown: false }} />
+            <Stack.Screen name="OfflinePacks" component={OfflinePacksScreen} options={{ headerShown: false }} />
+            <Stack.Screen name="TravelWallet" component={TravelWalletScreen} options={{ headerShown: false }} />
+            <Stack.Screen name="Translator" component={TranslatorScreen} options={{ headerShown: false }} />
+            <Stack.Screen name="TravelGuardian" component={TravelGuardianScreen} options={{ headerShown: false }} />
+            <Stack.Screen name="DigitalPassport" component={DigitalPassportScreen} options={{ headerShown: false }} />
           </Stack.Navigator>
         ) : (
           <AuthNavigator />

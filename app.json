@@ -17,7 +17,14 @@
       "expo-secure-store",
       "expo-video",
       "expo-status-bar",
-      "expo-font"
+      "expo-font",
+      [
+        "expo-location",
+        {
+          "locationAlwaysAndWhenInUsePermission": "TerraQuest uses your location only while you use Live Radar.",
+          "isAndroidForegroundServiceEnabled": false
+        }
+      ]
     ]
   }
 }

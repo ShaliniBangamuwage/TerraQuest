@@ -20,4 +20,11 @@ export type RootStackParamList = {
   Favourites: undefined;
   CountryDetails: { countryCode: string };
   CompareCountries: undefined;
+  LiveRadar: undefined;
+  TripPlanner: undefined;
+  OfflinePacks: undefined;
+  TravelWallet: undefined;
+  Translator: undefined;
+  TravelGuardian: undefined;
+  DigitalPassport: undefined;
 };

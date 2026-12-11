@@ -92,6 +92,10 @@ See [docs/architecture.md](./docs/architecture.md), [docs/development-plan.md](.
 - Online TerraMind conversation history and Groq tool-calling when configured; clearly labelled local fallback otherwise
 - Four-tab Explore / TerraReels / Atlas / Profile navigation with a persistent floating TerraMind assistant and country/reel context
 - Pixabay-backed, attributed destination photography and portrait travel videos; server-side 24-hour search caching and hosted image assets
+- Foreground Live Radar with Expo Location, reverse geocoding, Google Places/Routes adapters, offline saved places and Google Maps links
+- Offline trip planning, destination packs, reconnect mutation queues and an offline travel wallet with CSV export
+- Travel translator with optional Google Cloud Translation, text-to-speech and offline essential phrases
+- Travel Guardian and a digital passport based on actual trips, favourites and offline diary entries
 
 ## Screenshots
 
@@ -112,6 +116,20 @@ Copy `backend/.env.example` to `backend/.env`. Configure `DATABASE_URL`, two dis
 The Compose file starts a local PostgreSQL 16 instance. Before running it, set a local-only `POSTGRES_PASSWORD` in the shell and use matching credentials in `DATABASE_URL`. Then run `npm run prisma:generate` and `npm run db:migrate:dev` from `backend/`. For a deployed environment, use `npm run db:migrate` to apply checked-in migrations.
 
 The frontend API base defaults to `http://localhost:3000/api`; set `EXPO_PUBLIC_API_URL` in the root environment for a different host. Web uses credentials-enabled CORS and cookies; add the exact Expo Web origin to `WEB_ORIGINS`. Expo Go on a physical device requires the development computer's LAN address instead of `localhost`.
+
+### Optional Google travel integrations
+
+Configure these server-only variables in `backend/.env`:
+
+```text
+GOOGLE_PLACES_API_KEY=
+GOOGLE_ROUTES_API_KEY=
+GOOGLE_TRANSLATE_API_KEY=
+```
+
+Restrict each API key by its Google Cloud API and server IP when deploying. Live Radar and Routes return clear unavailable errors until Places/Routes credentials are configured. Google Cloud Translation uses the backend and is not sent to the Expo client. The app continues to work for local positioning, saved places, trips and offline phrases when provider credentials are absent.
+
+Camera OCR requires a native development build and an OCR SDK; it is not claimed as available in Expo Go. Google Sign-In, Drive backup, Calendar OAuth and Gmail import require separate OAuth credentials and consent flows and are documented integration boundaries rather than fake live integrations.
 
 Expo Web and native builds load the country catalogue through `GET /api/countries` and profiles through `GET /api/countries/:code`. The backend adapts REST Countries v5 responses to TerraQuest's country model, keeping its API key server-side. Both platforms use the existing country cache for offline access. The public REST Countries demo key returns only a sample record; a personal key is required for the complete catalogue.
 

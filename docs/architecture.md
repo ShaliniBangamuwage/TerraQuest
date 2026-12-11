@@ -34,3 +34,11 @@ The NestJS API authenticates chat requests and keeps Groq credentials server-sid
 
 ## Expo Go capability boundary
 Expo SQLite, Expo SecureStore, Expo Network, and the navigation stack used here are supported for Expo Go. SecureStore's biometric `requireAuthentication` behavior is limited in Expo Go. A feature that adds a native module not bundled in Expo Go, or needs a custom config plugin, requires an Expo development build; keep the retained native project files available for that path.
+
+## TerraQuest 4.0 travel services
+- Live Radar requests foreground location permission only, uses Expo Location, reverse geocodes through the device provider, and queries Google Places/Routes through authenticated server adapters.
+- Trips, expenses, saved places and destination packs use account-scoped local persistence with a mutation queue. Reconnect attempts synchronize queued trip/expense mutations with exponential backoff and duplicate prevention by mutation ID.
+- Google Places, Routes and Translation credentials remain backend-only. Missing provider configuration produces unavailable-service errors instead of fabricated results.
+- The travel wallet performs local expense calculations and CSV export. Translation history uses device storage and Google Cloud Translation when configured; offline essential phrases remain available.
+- Travel Guardian stores user-entered emergency contacts locally and uses official external advisory links. It never claims to auto-call emergency services.
+- Camera OCR and native Google Sign-In/Drive/Calendar integrations are development-build or OAuth setup boundaries until their providers and credentials are configured.

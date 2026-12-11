@@ -353,6 +353,18 @@ The feature tables above enumerate every non-COMPLETE row; this checklist groups
 5. Test native SecureStore/SQLite, offline access and permitted playback on a physical Android device.
 6. Record the narrated demo under three minutes, validate setup/environment instructions, and maintain a complete AI-correction history.
 
+## TerraQuest 4.0 upgrade status
+
+| Area | Status | Evidence |
+|---|---|---|
+| Live Radar | PARTIAL | Foreground Expo Location, reverse geocoding and nearby-place UI are implemented; Google Places/Routes require restricted server keys and provider authorization. |
+| Trip planner | PARTIAL | Offline trip create/list/delete and authenticated Prisma trip/expense endpoints are implemented; full activity reordering, calendar OAuth and backend conflict resolution remain pending. |
+| Offline destination packs | PARTIAL | Account-scoped destination pack storage, expiry and deletion are implemented locally; native SQLite/IndexedDB repositories and provider-fresh weather/rate imports remain incomplete. |
+| Travel wallet | PARTIAL | Offline expense entry, totals, category breakdown and CSV export are implemented; live/cached conversion and receipt storage require provider/storage setup. |
+| Translator | PARTIAL | Google Translation adapter, text-to-speech and offline phrase UI are implemented; provider credentials and native OCR setup remain external boundaries. |
+| Travel Guardian | PARTIAL | User-entered emergency contacts, dial links, location sharing and official advisory links are implemented; verified country-number and embassy feeds require authoritative sources. |
+| Digital passport | PARTIAL | Trip/favourite-derived statistics and offline diary entries are implemented; photo memories, Google Drive and location-tagged maps remain pending. |
+
 ## External blockers and limitations
 
 - **Neon PostgreSQL:** intermittent `P1001`/`P2028` errors still block personalized feed requests and queued interaction synchronization. The application falls back to live Pixabay content and reports personalization unavailable; `/api/health` only confirms process liveness.

@@ -14,6 +14,8 @@ The AI-assisted implementation was iterated after code-edit failures and incompl
 ## Recent implementation corrections
 The latest follow-up corrected several gaps discovered in `FEATURE_AUDIT.md`: country search now includes capital names; the Atlas coordinate layer has bounded zoom and directional pan controls; collection renames are stored locally and queued for authenticated synchronization; and unmapped reels offer a route to country discovery instead of a disabled action. Discovery also selects a daily featured country from the live catalogue, exposes subregion filters, and shows country coordinates. Cache clearing removes the cached country catalogue and media metadata while preserving favourites, collections, and queued interactions. The architecture document was corrected to describe the actual four-tab navigation.
 
+The TerraQuest 4.0 implementation work added foreground Live Radar, server-adapter boundaries for Google Places/Routes/Translation, offline trips and destination packs, a travel wallet, guardian, translator and digital passport. These additions use real device location and persisted user records; no synthetic travel, emergency or advisory data is presented as verified live information.
+
 ## Current validation
 On 2026-12-11, frontend type checking, ESLint and 13 frontend tests passed. Backend type checking, 21 Jest tests and a Nest build passed. An Android Expo export bundle completed successfully. Expo Doctor also identified configuration/dependency cleanup work, and Expo package alignment and the app-config schema fix were applied before final submission checking.
 

@@ -1,0 +1,52 @@
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
+import type { Request } from 'express';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { AuthGuard, getAuthenticatedUser } from '../auth/auth.guard';
+import type { AuthenticatedUser } from '../auth/auth.types';
+import { CreateExpenseDto, CreateTripDto, UpdateTripDto } from './travel.dto';
+import { TravelService } from './travel.service';
+
+type UserRequest = Request & { user?: AuthenticatedUser };
+
+@ApiTags('travel')
+@ApiBearerAuth()
+@UseGuards(AuthGuard)
+@Controller('travel')
+export class TravelController {
+  constructor(private readonly travel: TravelService) {}
+
+  @Get('trips')
+  trips(@Req() request: UserRequest) {
+    return this.travel.listTrips(getAuthenticatedUser(request).id);
+  }
+
+  @Post('trips')
+  createTrip(@Req() request: UserRequest, @Body() dto: CreateTripDto) {
+    return this.travel.createTrip(getAuthenticatedUser(request).id, dto);
+  }
+
+  @Patch('trips/:id')
+  updateTrip(@Req() request: UserRequest, @Param('id') id: string, @Body() dto: UpdateTripDto) {
+    return this.travel.updateTrip(getAuthenticatedUser(request).id, id, dto);
+  }
+
+  @Delete('trips/:id')
+  deleteTrip(@Req() request: UserRequest, @Param('id') id: string) {
+    return this.travel.deleteTrip(getAuthenticatedUser(request).id, id);
+  }
+
+  @Get('expenses')
+  expenses(@Req() request: UserRequest, @Query('tripId') tripId?: string) {
+    return this.travel.listExpenses(getAuthenticatedUser(request).id, tripId);
+  }
+
+  @Post('expenses')
+  createExpense(@Req() request: UserRequest, @Body() dto: CreateExpenseDto) {
+    return this.travel.createExpense(getAuthenticatedUser(request).id, dto);
+  }
+
+  @Delete('expenses/:id')
+  deleteExpense(@Req() request: UserRequest, @Param('id') id: string) {
+    return this.travel.deleteExpense(getAuthenticatedUser(request).id, id);
+  }
+}
