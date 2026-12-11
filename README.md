@@ -45,6 +45,30 @@ In the project root, `npm run dev:all` starts the API watcher and Expo Web toget
 
 For native Expo Go testing, set `EXPO_PUBLIC_API_URL` to `http://<computer-LAN-IP>:3000/api` before starting Expo, then scan its QR code on the same network. Never point a physical device at `localhost`. Use `npm start -- --tunnel` if the device cannot reach the development machine over LAN.
 
+### Exact Expo Go commands on Android
+
+1. Install the app and start from the project root:
+
+```powershell
+npm ci
+Copy-Item .env.example .env
+npm start -- --go --lan
+```
+
+2. Find the computer LAN IP in PowerShell:
+
+```powershell
+(Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -notlike "127.*" }).IPAddress
+```
+
+Set `.env` to `EXPO_PUBLIC_API_URL=http://<computer-LAN-IP>:3000/api`, then restart Expo. Keep the phone and computer on the same Wi-Fi network, open Expo Go, and scan the QR code shown in the terminal.
+
+If LAN mode cannot reach the phone, use:
+
+```powershell
+npm start -- --go --tunnel
+```
+
 ## Architecture
 
 - Redux Toolkit owns app-wide preferences, authenticated profile state, catalogue state and asynchronous request lifecycles.

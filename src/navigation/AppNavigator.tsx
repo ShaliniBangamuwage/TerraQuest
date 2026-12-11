@@ -5,8 +5,7 @@ import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { DarkTheme, DefaultTheme, NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { StatusBar } from 'expo-status-bar';
-import { Image, Pressable, ScrollView, useWindowDimensions, View, Text } from 'react-native';
+import { Image, Pressable, ScrollView, StatusBar, useWindowDimensions, View, Text } from 'react-native';
 import * as Network from 'expo-network';
 import { useAppDispatch, useAppSelector } from '../app/hooks';
 import { restoreSession } from '../features/auth/authSlice';
@@ -264,7 +263,7 @@ export default function AppNavigator() {
   return (
     <TerraMindAssistantProvider>
     <View style={{ flex: 1 }}>
-      <StatusBar style={isDark ? 'light' : 'dark'} />
+      <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} />
       <NavigationContainer
         ref={navigationRef}
         theme={navigationTheme}
