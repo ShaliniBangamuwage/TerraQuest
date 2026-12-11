@@ -4,7 +4,7 @@ import { Feather } from '@expo/vector-icons';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { AuthStackParamList } from '../../navigation/types';
 import { useAppDispatch, useAppSelector } from '../../app/hooks';
-import { googleLogin, login, register } from './authSlice';
+import { login, register } from './authSlice';
 import { AppButton } from '../../shared/components/AppButton';
 import { Field } from '../../shared/components/Field';
 import { useTheme } from '../../theme/ThemeProvider';
@@ -165,15 +165,6 @@ export function LoginScreen({ navigation }: NativeStackScreenProps<AuthStackPara
         />
         {error ? <Text accessibilityRole="alert" style={{ color: colors.error }}>{error}</Text> : null}
         <AppButton label={loading ? 'Signing in…' : 'Sign in'} onPress={submit} disabled={loading} />
-        <AppButton
-          label={loading ? 'Opening Google…' : 'Continue with Google'}
-          onPress={() => void dispatch(googleLogin())}
-          disabled={loading}
-          tone="surface"
-        />
-        <Text style={{ color: colors.secondary, fontSize: 12, lineHeight: 18, textAlign: 'center' }}>
-          Google sign-in never joins an existing TerraQuest account by email. Sign in to your account first to explicitly link Google.
-        </Text>
         <Pressable accessibilityRole="button" onPress={() => navigation.navigate('Register')} style={{ alignItems: 'center', padding: spacing[12] }}>
           <Text style={{ color: colors.secondary }}>New to TerraQuest? <Text style={{ color: colors.accent, fontWeight: '700' }}>Create account</Text></Text>
         </Pressable>

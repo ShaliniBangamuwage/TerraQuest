@@ -117,7 +117,7 @@ describe('offline travel persistence', () => {
       countrySnapshot: { cca3: 'JPN', name: { common: 'Japan' } },
       savedPlaces: [{
         id: 'legacy-place',
-        provider: 'google',
+        provider: 'osm',
         placeId: 'ChIJ-offline-reference',
         countryCode: 'JPN',
         name: 'Restricted business name',
@@ -139,7 +139,7 @@ describe('offline travel persistence', () => {
     const stored = (await listDestinationPacks('guest'))[0];
     expect(stored?.countryCode).toBe('JPN');
     expect(stored?.savedPlaces).toEqual([]);
-    expect(stored?.savedGooglePlaceIds).toEqual(['ChIJ-offline-reference']);
+    expect(stored?.savedOsmPlaceIds).toEqual(['ChIJ-offline-reference']);
     expect(await deleteDestinationPack('guest', 'JPN')).toEqual([]);
   });
 
@@ -335,10 +335,10 @@ describe('offline travel persistence', () => {
     }]);
   });
 
-  it('stores Google Place IDs only and sanitizes previously cached provider details', async () => {
+  it('stores OpenStreetMap place references only and sanitizes previously cached provider details', async () => {
     const saved = await savePlace('account-1', {
-      provider: 'google',
-      placeId: 'ChIJ-example-place',
+      provider: 'osm',
+      placeId: 'osm-example-place',
       name: 'Provider business name',
       category: 'restaurant',
       address: 'Provider street address',
@@ -346,10 +346,10 @@ describe('offline travel persistence', () => {
     });
     const bookmark = saved[0];
     expect(bookmark).toMatchObject({
-      provider: 'google',
-      placeId: 'ChIJ-example-place',
-      name: 'Saved Google place',
-      category: 'saved_google_place',
+      provider: 'osm',
+      placeId: 'osm-example-place',
+      name: 'Saved OpenStreetMap place',
+      category: 'saved_osm_place',
     });
     expect(bookmark).not.toHaveProperty('address');
     expect(bookmark).not.toHaveProperty('rating');
@@ -382,9 +382,9 @@ describe('offline travel persistence', () => {
     });
     const sanitized = (await listSavedPlaces('account-1'))[0];
     expect(sanitized).toMatchObject({
-      placeId: 'ChIJ-example-place',
-      name: 'Saved Google place',
-      category: 'saved_google_place',
+      placeId: 'osm-example-place',
+      name: 'Saved OpenStreetMap place',
+      category: 'saved_osm_place',
     });
     expect(sanitized).not.toHaveProperty('address');
     expect(sanitized).not.toHaveProperty('rating');

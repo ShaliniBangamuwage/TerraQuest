@@ -233,9 +233,9 @@ export function LiveRadarScreen({ navigation }: NativeStackScreenProps<RootStack
               setSavedPlaceBookmarks(saved);
               setSavedCount(saved.length);
               setPlaces([]);
-              setError(saved.some(place => place.provider === 'google' && place.placeId)
-                ? 'Live places are unavailable. Saved Google place IDs remain available, but provider details are not cached offline.'
-                : 'Nearby live places require an internet connection and Google Places configuration.');
+              setError(saved.some(place => place.provider === 'osm' && place.placeId)
+                ? 'Live places are unavailable. Saved OpenStreetMap place references remain available, but live details are not cached.'
+                : 'Nearby live places require an internet connection and an available OpenStreetMap provider.');
             }
           } catch {
             if (active) setError('Nearby places are unavailable, and saved places could not be read from local storage.');
@@ -256,10 +256,10 @@ export function LiveRadarScreen({ navigation }: NativeStackScreenProps<RootStack
         )?.cca3
         : undefined;
       const saved = await savePlace(ownerId, {
-        provider: 'google',
+        provider: 'osm',
         placeId: place.id,
-        name: 'Saved Google place',
-        category: 'saved_google_place',
+        name: 'Saved OpenStreetMap place',
+        category: 'saved_osm_place',
         ...(countryCode ? { countryCode } : {}),
       });
       setSavedPlaceBookmarks(saved);
@@ -282,11 +282,11 @@ export function LiveRadarScreen({ navigation }: NativeStackScreenProps<RootStack
   }
 
   async function openSavedPlace(place: SavedPlace) {
-    if (!place.placeId) return;
+    if (!place.latitude || !place.longitude) return;
     try {
-      await Linking.openURL(`https://www.google.com/maps/search/?api=1&query_place_id=${encodeURIComponent(place.placeId)}`);
+      await Linking.openURL(`https://www.openstreetmap.org/?mlat=${place.latitude}&mlon=${place.longitude}#map=17/${place.latitude}/${place.longitude}`);
     } catch (cause) {
-      setError(cause instanceof Error ? `Google Maps could not be opened: ${cause.message}` : 'Google Maps could not be opened.');
+      setError(cause instanceof Error ? `OpenStreetMap could not be opened: ${cause.message}` : 'OpenStreetMap could not be opened.');
     }
   }
 
@@ -300,15 +300,15 @@ export function LiveRadarScreen({ navigation }: NativeStackScreenProps<RootStack
       setRouteSummary(`Estimated ${routeMode} route: ${route.distanceText ?? 'distance unavailable'} · ${route.durationText ?? 'time unavailable'}.`);
       mapsUrl = route.mapsUrl;
     } catch {
-      setRouteSummary('Opening Google Maps directions. Route estimates require configured Google Routes access.');
+      setRouteSummary('Opening external directions. Live OSRM route estimates are unavailable.');
       mapsUrl = `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(origin)}&destination=${encodeURIComponent(destination)}&travelmode=${routeMode}`;
     }
     try {
       await Linking.openURL(mapsUrl);
     } catch (cause) {
       setError(cause instanceof Error
-        ? `Google Maps directions could not be opened: ${cause.message}`
-        : 'Google Maps directions could not be opened.');
+        ? `Directions could not be opened: ${cause.message}`
+        : 'Directions could not be opened.');
     }
   }
 
@@ -319,7 +319,7 @@ export function LiveRadarScreen({ navigation }: NativeStackScreenProps<RootStack
       {placeCleanupNotice ? (
         <View style={{ borderRadius: radii[16], backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, padding: spacing[16], gap: 8 }}>
           <Text accessibilityRole="alert" style={{ color: colors.offline }}>
-            Older Google place snapshots were removed to comply with provider storage terms. Place IDs are kept for online refresh.
+            Older place snapshots were removed. OpenStreetMap place references are kept for online refresh.
           </Text>
           <Pressable accessibilityRole="button" onPress={() => setPlaceCleanupNotice(false)} style={{ minHeight: 40, justifyContent: 'center', alignSelf: 'flex-start' }}>
             <Text style={{ color: colors.accent }}>Dismiss</Text>
@@ -373,11 +373,11 @@ export function LiveRadarScreen({ navigation }: NativeStackScreenProps<RootStack
           <ActivityIndicator accessibilityLabel="Checking location" color={colors.accent} />
         </View>
       ) : null}
-      {savedPlaceBookmarks.some(place => place.provider === 'google' && place.placeId) ? (
+      {savedPlaceBookmarks.some(place => place.provider === 'osm' && place.placeId) ? (
         <View style={{ borderRadius: radii[16], backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, padding: spacing[16], gap: spacing[8] }}>
-          <Text style={{ color: colors.text, fontWeight: '700' }}>Saved Google place references</Text>
-          <Text style={{ color: colors.secondary, fontSize: 12 }}>Google Place IDs can be saved offline. Place names, addresses and ratings are refreshed from Google and are not stored in this app.</Text>
-          {savedPlaceBookmarks.filter(place => place.provider === 'google' && place.placeId).map((place, index) => (
+          <Text style={{ color: colors.text, fontWeight: '700' }}>Saved OpenStreetMap place references</Text>
+          <Text style={{ color: colors.secondary, fontSize: 12 }}>OpenStreetMap place references can be saved offline. Live details refresh only when a provider is available.</Text>
+          {savedPlaceBookmarks.filter(place => place.provider === 'osm' && place.placeId).map((place, index) => (
             <View key={place.id} style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
               <Text style={{ color: colors.secondary, flex: 1 }}>
                 Place reference {index + 1}{place.countryCode ? ` · ${place.countryCode}` : ''} · details refresh when online
@@ -416,7 +416,7 @@ export function LiveRadarScreen({ navigation }: NativeStackScreenProps<RootStack
         <View style={{ gap: spacing[12] }}>{[0, 1, 2].map(value => <SkeletonBlock key={value} height={92} />)}</View>
       ) : (
         <View style={{ gap: spacing[12] }}>
-          {places.length > 0 ? <Text style={{ color: colors.secondary, fontSize: 11, textAlign: 'right' }}>Google Maps</Text> : null}
+          {places.length > 0 ? <Text style={{ color: colors.secondary, fontSize: 11, textAlign: 'right' }}>OpenStreetMap</Text> : null}
           {places.map(place => {
             const distance = location ? getDistanceMeters(location.coords, {
               latitude: place.latitude,

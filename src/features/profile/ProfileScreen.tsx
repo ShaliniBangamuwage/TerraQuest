@@ -1,7 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useEffect, useRef, useState } from 'react';
 import type { CompositeScreenProps } from '@react-navigation/native';
-import { Alert, Image, Platform, Pressable, ScrollView, Switch, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { Alert, Image, Platform, Pressable, ScrollView, Share, Switch, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import * as DocumentPicker from 'expo-document-picker';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { AppTabParamList, RootStackParamList } from '../../navigation/types';
@@ -251,6 +252,73 @@ export function ProfileScreen({ navigation }: ProfileProps) {
     }
   }
 
+  async function exportLocalBackup() {
+      setAccountBusy(true);
+      setAccountError(null);
+      try {
+        const keys = (await AsyncStorage.getAllKeys()).filter(key => key.startsWith('terraquest.'));
+        const pairs = await AsyncStorage.multiGet(keys);
+        const backup = {
+          format: 'terraquest-local-backup',
+          version: 1,
+          exportedAt: new Date().toISOString(),
+          entries: Object.fromEntries(pairs.filter(([, value]) => value !== null)),
+        };
+        const serialized = JSON.stringify(backup, null, 2);
+        if (Platform.OS === 'web' && typeof document !== 'undefined') {
+          const blob = new Blob([serialized], { type: 'application/json' });
+          const url = URL.createObjectURL(blob);
+          const anchor = document.createElement('a');
+          anchor.href = url;
+          anchor.download = `terraquest-backup-${new Date().toISOString().slice(0, 10)}.json`;
+          document.body.appendChild(anchor);
+          anchor.click();
+          document.body.removeChild(anchor);
+          URL.revokeObjectURL(url);
+        } else {
+          await Share.share({
+            title: 'TerraQuest local backup',
+            message: serialized,
+          });
+        }
+      } catch (error) {
+        setAccountError(error instanceof Error ? error.message : 'Local backup could not be exported.');
+      } finally {
+        setAccountBusy(false);
+      }
+    }
+
+  async function importLocalBackup() {
+      setAccountBusy(true);
+      setAccountError(null);
+      try {
+        const selected = await DocumentPicker.getDocumentAsync({
+          type: 'application/json',
+          copyToCacheDirectory: true,
+        });
+        if (selected.canceled || !selected.assets[0]?.uri) return;
+        const response = await fetch(selected.assets[0].uri);
+        const text = await response.text();
+        const parsed: unknown = JSON.parse(text);
+        if (typeof parsed !== 'object' || parsed === null ||
+            !('format' in parsed) || parsed.format !== 'terraquest-local-backup' ||
+            !('entries' in parsed) || typeof parsed.entries !== 'object' || parsed.entries === null ||
+            Array.isArray(parsed.entries)) {
+          throw new Error('This is not a TerraQuest local backup.');
+        }
+        const entries = Object.entries(parsed.entries).filter(([key, value]) =>
+          key.startsWith('terraquest.') && typeof value === 'string',
+        );
+        if (!entries.length) throw new Error('The backup does not contain TerraQuest local data.');
+        await AsyncStorage.multiSet(entries);
+        setAccountError('Local backup imported. Reload TerraQuest to use the restored local records.');
+      } catch (error) {
+        setAccountError(error instanceof Error ? error.message : 'Local backup could not be imported.');
+      } finally {
+        setAccountBusy(false);
+    }
+  }
+
   async function saveProfile() {
     const fullName = profileName.trim();
     if (fullName.length < 2) {
@@ -355,24 +423,20 @@ export function ProfileScreen({ navigation }: ProfileProps) {
         </View>
       </View>
       <ScreenIntro eyebrow="Expedition settings" title="Your profile" description="Personalize how TerraQuest travels with you." />
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Manage Google integrations"
-        onPress={() => navigation.navigate('GoogleIntegrations')}
-        style={{ minHeight: 56, borderRadius: radii[16], borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, paddingHorizontal: spacing[16], flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}
-      >
-        <View>
-          <Text style={{ color: colors.text, fontWeight: '700' }}>Google integrations</Text>
-          <Text style={{ color: colors.secondary, fontSize: 12 }}>Calendar, private Drive backup and optional Gmail preview</Text>
-        </View>
-        <Text style={{ color: colors.accent, fontWeight: '700' }}>Manage</Text>
-      </Pressable>
       <View style={{ borderRadius: radii[20], backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, padding: spacing[20], gap: 6 }}>
         <Text style={{ color: colors.accent, fontFamily: typography.mono, fontSize: 11 }}>TERRAQUEST MEMBER</Text>
         <Text style={{ color: colors.text, fontFamily: typography.heading, fontSize: 24 }}>
           {auth.user?.fullName ?? 'Explorer'}
         </Text>
         <Text style={{ color: colors.secondary }}>{auth.user?.email ?? 'Signed-in traveller'}</Text>
+      </View>
+      <View style={{ gap: spacing[12] }}>
+        <Text style={{ color: colors.text, fontFamily: typography.heading, fontSize: 20 }}>Local backup</Text>
+        <Text style={{ color: colors.secondary, fontSize: 12, lineHeight: 18 }}>
+          Export or restore TerraQuest data stored on this device. This does not upload the backup or require a cloud account.
+        </Text>
+        <AppButton label="Export local JSON backup" tone="surface" onPress={() => void exportLocalBackup()} disabled={accountBusy} />
+        <AppButton label="Import local JSON backup" tone="surface" onPress={() => void importLocalBackup()} disabled={accountBusy} />
       </View>
       <View style={{ gap: spacing[12] }}>
         <Text style={{ color: colors.text, fontFamily: typography.heading, fontSize: 20 }}>Account profile</Text>

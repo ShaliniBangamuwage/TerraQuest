@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Linking, Modal, Pressable, ScrollView, Share, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { Linking, Modal, Platform, Pressable, ScrollView, Share, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../../navigation/types';
@@ -314,14 +314,8 @@ export function TripPlannerScreen({ navigation }: TripProps) {
     setActivityTitle('');
   }
 
-  async function exportTripToGoogleCalendar(trip: Trip) {
-    const start = trip.startDate.replace(/-/g, '');
-    const endDate = new Date(`${trip.endDate}T00:00:00.000Z`);
-    endDate.setUTCDate(endDate.getUTCDate() + 1);
-    const end = endDate.toISOString().slice(0, 10).replace(/-/g, '');
-    const details = `${trip.notes || 'TerraQuest trip'}\nCountries: ${trip.countryCodes.join(', ')}`;
-    const url = `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(trip.name)}&dates=${start}/${end}&details=${encodeURIComponent(details)}`;
-    await Linking.openURL(url);
+  async function exportTripToCalendar(trip: Trip) {
+    await exportTripFile(trip);
   }
 
   async function exportTripFile(trip: Trip) {
@@ -341,6 +335,18 @@ export function TripPlannerScreen({ navigation }: TripProps) {
       'END:VEVENT',
       'END:VCALENDAR',
     ].join('\r\n');
+    if (Platform.OS === 'web' && typeof document !== 'undefined') {
+      const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `${trip.name.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase() || 'terraquest-trip'}.ics`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      document.body.removeChild(anchor);
+      URL.revokeObjectURL(url);
+      return;
+    }
     await Share.share({ title: `${trip.name}.ics`, message: ics });
   }
 
@@ -461,8 +467,8 @@ export function TripPlannerScreen({ navigation }: TripProps) {
               </View>
             ))}
             <View style={{ flexDirection: 'row', gap: 16, marginTop: 4 }}>
-              <Pressable accessibilityRole="button" onPress={() => void exportTripToGoogleCalendar(trip)} style={{ minHeight: 40, justifyContent: 'center' }}>
-                <Text style={{ color: colors.accent }}>Google Calendar</Text>
+              <Pressable accessibilityRole="button" onPress={() => void exportTripToCalendar(trip)} style={{ minHeight: 40, justifyContent: 'center' }}>
+                <Text style={{ color: colors.accent }}>Add to calendar</Text>
               </Pressable>
               <Pressable accessibilityRole="button" onPress={() => void exportTripFile(trip)} style={{ minHeight: 40, justifyContent: 'center' }}>
                 <Text style={{ color: colors.accent }}>Export .ics</Text>
@@ -597,11 +603,11 @@ export function OfflinePacksScreen({ navigation }: PackProps) {
         countryCode: country.cca3,
         countrySnapshot: country,
         savedPlaces: savedPlaces.filter(place =>
-          place.provider !== 'google' &&
+          place.provider !== 'osm' &&
           place.address?.toLowerCase().includes(country.name.common.toLowerCase()),
         ),
-        savedGooglePlaceIds: savedPlaces.flatMap(place =>
-          place.provider === 'google' &&
+        savedOsmPlaceIds: savedPlaces.flatMap(place =>
+          place.provider === 'osm' &&
           place.placeId &&
           place.countryCode === country.cca3
             ? [place.placeId]
@@ -700,9 +706,9 @@ export function OfflinePacksScreen({ navigation }: PackProps) {
           <View key={pack.countryCode} style={{ borderRadius: radii[16], backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, padding: spacing[16], gap: 6 }}>
             <Text style={{ color: colors.text, fontFamily: typography.heading, fontSize: 18, fontWeight: '700' }}>{pack.countryCode} destination pack</Text>
             <Text style={{ color: colors.secondary, fontSize: 12 }}>Downloaded {new Date(pack.downloadedAt).toLocaleString()}</Text>
-            {pack.savedGooglePlaceIds?.length ? (
+            {pack.savedOsmPlaceIds?.length ? (
               <Text style={{ color: colors.secondary, fontSize: 12 }}>
-                {pack.savedGooglePlaceIds.length} Google Place ID reference(s); place details require an online refresh.
+                {pack.savedOsmPlaceIds.length} OpenStreetMap place reference(s); place details require an online refresh.
               </Text>
             ) : null}
             {pack.exchangeRatesBase && pack.exchangeRatesUpdatedAt ? (

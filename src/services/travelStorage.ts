@@ -17,7 +17,7 @@ import {
 export type SavedPlace = {
   id: string;
   remoteId?: string;
-  provider?: 'google' | 'user';
+  provider?: 'osm' | 'user';
   placeId?: string;
   countryCode?: string;
   name: string;
@@ -51,7 +51,7 @@ export type DestinationPack = {
   countryCode: string;
   countrySnapshot: unknown;
   savedPlaces: SavedPlace[];
-  savedGooglePlaceIds?: string[];
+  savedOsmPlaceIds?: string[];
   itinerary: Trip[];
   exchangeRates: Record<string, number>;
   exchangeRatesBase?: string;
@@ -171,25 +171,25 @@ export async function listSavedPlaces(ownerId: string): Promise<SavedPlace[]> {
         await enqueueMutation(ownerId, 'saved-place', 'delete', {
           id: place.id,
           remoteId: place.remoteId,
-          provider: 'google',
+          provider: 'osm',
         });
         legacyRemoteRecordsRemoved = true;
       }
       await deletePlaceRecord(ownerId, place.id);
       continue;
     }
-    if (place.provider === 'google') {
+    if (place.provider === 'osm') {
       if (!place.placeId) {
         await deletePlaceRecord(ownerId, place.id);
         continue;
       }
       const reference: SavedPlace = {
         id: place.id,
-        provider: 'google',
+        provider: 'osm',
         placeId: place.placeId,
         ...(place.countryCode && /^[A-Z]{3}$/.test(place.countryCode) ? { countryCode: place.countryCode } : {}),
-        name: 'Saved Google place',
-        category: 'saved_google_place',
+        name: 'Saved OpenStreetMap place',
+        category: 'saved_osm_place',
         savedAt: place.savedAt,
       };
       if (JSON.stringify(place) !== JSON.stringify(reference)) {
@@ -216,12 +216,12 @@ export async function consumeSavedPlaceCleanupNotice(ownerId: string): Promise<b
 }
 
 export async function savePlace(ownerId: string, place: Omit<SavedPlace, 'id' | 'savedAt'>): Promise<SavedPlace[]> {
-  const normalizedPlace = place.provider === 'google'
-    ? normalizeGooglePlace(place)
+  const normalizedPlace = place.provider === 'osm'
+    ? normalizeOsmPlace(place)
     : place;
   const places = await listSavedPlaces(ownerId);
-  const existing = normalizedPlace.provider === 'google' && normalizedPlace.placeId
-    ? places.find(item => item.provider === 'google' && item.placeId === normalizedPlace.placeId)
+  const existing = normalizedPlace.provider === 'osm' && normalizedPlace.placeId
+    ? places.find(item => item.provider === 'osm' && item.placeId === normalizedPlace.placeId)
     : places.find(item =>
       item.name.trim().toLowerCase() === normalizedPlace.name.trim().toLowerCase() &&
       item.latitude === normalizedPlace.latitude &&
@@ -235,19 +235,19 @@ export async function savePlace(ownerId: string, place: Omit<SavedPlace, 'id' | 
   };
   const updated = [saved, ...places.filter(item => item.id !== saved.id)];
   await writePlace(ownerId, saved);
-  if (saved.provider !== 'google') await enqueueMutation(ownerId, 'saved-place', 'upsert', saved);
+  if (saved.provider !== 'osm') await enqueueMutation(ownerId, 'saved-place', 'upsert', saved);
   return updated;
 }
 
-function normalizeGooglePlace(place: Omit<SavedPlace, 'id' | 'savedAt'>): Omit<SavedPlace, 'id' | 'savedAt'> {
+function normalizeOsmPlace(place: Omit<SavedPlace, 'id' | 'savedAt'>): Omit<SavedPlace, 'id' | 'savedAt'> {
   const placeId = place.placeId?.trim();
-  if (!placeId) throw new Error('A Google place reference requires a provider Place ID.');
+  if (!placeId) throw new Error('An OpenStreetMap place reference requires a provider place ID.');
   return {
-    provider: 'google',
+    provider: 'osm',
     placeId,
     ...(place.countryCode && /^[A-Z]{3}$/.test(place.countryCode) ? { countryCode: place.countryCode } : {}),
-    name: 'Saved Google place',
-    category: 'saved_google_place',
+    name: 'Saved OpenStreetMap place',
+    category: 'saved_osm_place',
   };
 }
 
@@ -256,7 +256,7 @@ export async function removePlace(ownerId: string, placeId: string): Promise<Sav
   const place = places.find(item => item.id === placeId);
   const updated = places.filter(place => place.id !== placeId);
   await deletePlaceRecord(ownerId, placeId);
-  if (place?.provider !== 'google') {
+  if (place?.provider !== 'osm') {
     await enqueueMutation(ownerId, 'saved-place', 'delete', { id: placeId, remoteId: place?.remoteId });
   }
   return updated;
@@ -308,10 +308,10 @@ export async function listDestinationPacks(ownerId: string): Promise<Destination
   let removedLegacyPlaceSnapshots = false;
   const sanitized: DestinationPack[] = [];
   for (const pack of packs) {
-    const savedGooglePlaceIds = Array.from(new Set([
-      ...(pack.savedGooglePlaceIds ?? []),
+    const savedOsmPlaceIds = Array.from(new Set([
+      ...(pack.savedOsmPlaceIds ?? []),
       ...pack.savedPlaces.flatMap(place =>
-        place.provider === 'google' &&
+        place.provider === 'osm' &&
         place.placeId &&
         place.countryCode === pack.countryCode
           ? [place.placeId]
@@ -320,7 +320,7 @@ export async function listDestinationPacks(ownerId: string): Promise<Destination
     ]));
     const savedPlaces = pack.savedPlaces.filter(place => place.provider === 'user');
     if (savedPlaces.length !== pack.savedPlaces.length) removedLegacyPlaceSnapshots = true;
-    const updated = { ...pack, savedPlaces, savedGooglePlaceIds };
+    const updated = { ...pack, savedPlaces, savedOsmPlaceIds };
     if (JSON.stringify(pack) !== JSON.stringify(updated)) await writePack(ownerId, updated);
     sanitized.push(updated);
   }
@@ -709,7 +709,7 @@ async function performMutationQueueSync(ownerId: string, forceRetry: boolean): P
         }
       } else if (mutation.entity === 'saved-place') {
         const payload = mutation.payload as Partial<SavedPlace>;
-        if (payload.provider === 'google' || !payload.provider) {
+        if (payload.provider === 'osm' || !payload.provider) {
           if (mutation.operation === 'delete' && payload.remoteId) {
             await authenticatedJson(`/travel/places/${payload.remoteId}`, { method: 'DELETE' });
           }

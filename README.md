@@ -94,9 +94,9 @@ See [MANUAL_SETUP.md](./MANUAL_SETUP.md) for credential, OAuth, billing, and dev
 - Four-tab Explore / TerraReels / Atlas / Profile navigation with a persistent floating TerraMind assistant and country/reel context
 - Pixabay-backed, attributed destination photography and portrait travel videos; server-side 24-hour search caching and hosted image assets
 - TerraReels preloads one upcoming video, deduplicates items across feed refreshes/pages, shows playback recovery states, and can stream optional Freesound CC0 sound previews when `FREESOUND_API_KEY` is configured
-- Foreground Live Radar with Expo Location, reverse geocoding, Google Places/Routes adapters and Google Maps links; offline bookmarks retain only permitted Google Place IDs, not provider place details
+- Foreground Live Radar with Expo Location, reverse geocoding, OpenStreetMap/Overpass nearby places, OSRM routing and external navigation links
 - Offline trip planning, destination packs, reconnect mutation queues and an offline travel wallet with CSV export and cached daily currency reference rates
-- Travel translator with optional Google Cloud Translation, text-to-speech and offline essential phrases
+- Travel translator with the free MyMemory API, text-to-speech and offline essential phrases
 - Travel Guardian and a digital passport based on actual trips, favourites and offline diary entries
 
 ## Screenshots
@@ -119,43 +119,24 @@ The Compose file starts a local PostgreSQL 16 instance. Before running it, set a
 
 The frontend API base defaults to `http://localhost:3000/api`; set `EXPO_PUBLIC_API_URL` in the root environment for a different host. Web uses credentials-enabled CORS and cookies; add the exact Expo Web origin to `WEB_ORIGINS`. Expo Go on a physical device requires the development computer's LAN address instead of `localhost`.
 
-### Optional Google travel integrations
+### Free travel provider integrations
 
-Configure these server-only variables in `backend/.env`:
+No Google Cloud account, billing card or OAuth credentials are used.
 
-```text
-GOOGLE_PLACES_API_KEY=
-GOOGLE_ROUTES_API_KEY=
-GOOGLE_TRANSLATE_API_KEY=
-GOOGLE_OAUTH_CLIENT_ID=
-GOOGLE_OAUTH_CLIENT_SECRET=
-GOOGLE_OAUTH_REDIRECT_URI=
-GOOGLE_TOKEN_ENCRYPTION_KEY=
-```
+- Live nearby places use Overpass against OpenStreetMap data and enforce local request limits.
+- Routes use public OSRM routing. Address origins and destinations use Nominatim lookup.
+- Live navigation links open external maps without provider API keys.
+- Translation uses the free MyMemory API when available. Offline essential phrases remain usable without internet.
+- Calendar export uses downloadable `.ics` files.
+- Backup and restore use TerraQuest local JSON exports.
 
-Restrict each API key by its Google Cloud API and server IP when deploying. Live Radar and Routes return clear unavailable errors until Places/Routes credentials are configured. Google Cloud Translation uses the backend and is not sent to the Expo client. The app continues to work for local positioning, saved places, trips and offline phrases when provider credentials are absent.
-
-### Google OAuth and API setup
-
-- Google Cloud APIs: enable **Places API (New)**, **Routes API**, **Cloud Translation API**, and **Google Calendar API** only when the matching integration is used.
-- Google OAuth 2.0: create one Web OAuth client for the fixed backend callback. This is account linking only; Google Sign-In is not implemented.
-- Minimum scopes:
-  - Account linking: `openid`, `email`
-  - Calendar read-only: `https://www.googleapis.com/auth/calendar.events.readonly`
-  - Drive backup: `https://www.googleapis.com/auth/drive.appdata`
-  - Optional Gmail preview: `https://www.googleapis.com/auth/gmail.readonly`
-- Restrict API keys:
-  - Places/Routes: HTTP referrer restrictions are insufficient for mobile/native calls; use an Android app restriction with package and signing certificate, or keep server proxy keys restricted to server IPs.
-  - Translation: restrict the key to the backend server IP or VPC, enable only Cloud Translation API.
-  - OAuth client secrets must remain in `backend/.env` and never in `EXPO_PUBLIC_*` variables.
-- Set `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `GOOGLE_OAUTH_REDIRECT_URI`, and `GOOGLE_TOKEN_ENCRYPTION_KEY`.
-- Calendar `.ics` export and Google Calendar `render?action=TEMPLATE` links are available without OAuth. The linked Google Calendar API is read-only; Gmail displays a consented message preview but does not import bookings.
+Provider limits, network outages and attribution requirements are handled with cached data and clear unavailable states.
 
 ### Licensed offline maps
 
 No Google Maps or Google-provided map tiles are cached. For a native development build, use **MapLibre Native** only with a provider whose terms permit offline tile storage, for example an explicitly licensed commercial tile provider or a suitable map service. Add provider attribution, tile caching limits and expiry. MapLibre is not part of Expo Go and requires `npx expo prebuild` and a development build. The current country/atlas experience remains functional without native map tiles.
 
-Camera OCR requires a native development build and an OCR SDK; it is not claimed as available in Expo Go. OAuth account linking, Calendar read, Drive backup/restore and the optional Gmail preview require the configured backend Web client and explicit consent. See [MANUAL_SETUP.md](./MANUAL_SETUP.md) for exact configuration. Google Sign-In is not implemented.
+Camera OCR requires a native development build and an OCR SDK; it is not claimed as available in Expo Go. Google Sign-In, Google Calendar, Google Drive, Gmail import and Google Cloud APIs are intentionally not used. See [MANUAL_SETUP.md](./MANUAL_SETUP.md) for the remaining manual setup.
 
 Expo Web and native builds load the country catalogue through `GET /api/countries` and profiles through `GET /api/countries/:code`. The backend adapts REST Countries v5 responses to TerraQuest's country model, keeping its API key server-side. Both platforms use the existing country cache for offline access. The public REST Countries demo key returns only a sample record; a personal key is required for the complete catalogue.
 

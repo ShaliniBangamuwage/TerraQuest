@@ -28,7 +28,6 @@ import { TripPlannerScreen, OfflinePacksScreen } from '../features/travel/Travel
 import { TravelWalletScreen } from '../features/wallet/TravelWalletScreen';
 import { listDestinationPacks, listSavedPlaces, syncAccountTravelRecords } from '../services/travelStorage';
 import { DigitalPassportScreen, TranslatorScreen, TravelGuardianScreen } from '../features/tools/SmartToolsScreens';
-import { GoogleIntegrationsScreen } from '../features/tools/GoogleIntegrationsScreen';
 import type { AppTabParamList, AuthStackParamList, RootStackParamList } from './types';
 import { navigationRef } from './navigationRef';
 
@@ -251,7 +250,7 @@ export default function AppNavigator() {
   useEffect(() => {
     const ownerId = user?.id ?? 'guest';
     void Promise.all([listSavedPlaces(ownerId), listDestinationPacks(ownerId)]).catch(error => {
-      if (__DEV__) console.warn('Could not sanitize cached Google place data:', error);
+      if (__DEV__) console.warn('Could not sanitize cached place data:', error);
     });
   }, [user?.id]);
 
@@ -307,7 +306,6 @@ export default function AppNavigator() {
             <Stack.Screen name="Translator" component={TranslatorScreen} options={{ headerShown: false }} />
             <Stack.Screen name="TravelGuardian" component={TravelGuardianScreen} options={{ headerShown: false }} />
             <Stack.Screen name="DigitalPassport" component={DigitalPassportScreen} options={{ headerShown: false }} />
-            <Stack.Screen name="GoogleIntegrations" component={GoogleIntegrationsScreen} options={{ headerShown: false }} />
           </Stack.Navigator>
         ) : (
           <AuthNavigator />

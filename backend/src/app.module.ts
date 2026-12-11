@@ -9,7 +9,7 @@ import { HealthController } from './health.controller';
 import { MediaModule } from './media/media.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { ReelsModule } from './reels/reels.module';
-import { GoogleModule } from './google/google.module';
+import { FreeProvidersModule } from './free-providers/free-providers.module';
 import { TravelModule } from './travel/travel.module';
 import { UsersModule } from './users/users.module';
 
@@ -49,7 +49,7 @@ function validateEnvironment(environment: Record<string, unknown>) {
     UsersModule,
     AiModule,
     ReelsModule,
-    GoogleModule,
+    FreeProvidersModule,
     TravelModule,
   ],
   controllers: [HealthController],

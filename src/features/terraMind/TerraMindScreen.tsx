@@ -198,14 +198,14 @@ export function TerraMindScreen({
     }
     const spendingByCurrency = Array.from(new Set(expenses.map(expense => expense.currency)))
       .map(currency => `${currency} ${expenses.filter(expense => expense.currency === currency).reduce((total, expense) => total + expense.amount, 0).toFixed(2)}`);
-    const userSavedPlaces = savedPlaces.filter(place => place.provider !== 'google');
-    const googlePlaceReferences = savedPlaces.filter(place => place.provider === 'google' && place.placeId).length;
+    const userSavedPlaces = savedPlaces.filter(place => place.provider === 'user');
+    const osmPlaceReferences = savedPlaces.filter(place => place.provider === 'osm' && place.placeId).length;
     const travelContext = [
       currentContext ? currentContext : null,
       trips.length ? `Saved trips: ${trips.map(trip => `${trip.name} (${trip.countryCodes.join(', ') || 'no country'}, ${trip.startDate} to ${trip.endDate}, budget ${trip.currency} ${trip.budget.toFixed(2)}, ${trip.activities.length} activities)`).join('; ')}` : null,
       packs.length ? `Downloaded destination packs: ${packs.map(pack => `${pack.countryCode}, downloaded ${pack.downloadedAt}, expires ${pack.expiresAt}`).join('; ')}` : null,
       userSavedPlaces.length ? `Saved places: ${userSavedPlaces.slice(0, 20).map(place => `${place.name} (${place.category}${place.address ? `, ${place.address}` : ''})`).join('; ')}` : null,
-      googlePlaceReferences ? `Saved Google place references: ${googlePlaceReferences}; provider details are not cached offline.` : null,
+      osmPlaceReferences ? `Saved OpenStreetMap place references: ${osmPlaceReferences}; provider details are not cached offline.` : null,
       spendingByCurrency.length ? `Offline spending: ${spendingByCurrency.join('; ')}. These are separate currencies; no conversion was applied.` : null,
       contacts.length ? `User emergency contacts: ${contacts.slice(0, 10).map(contact => `${contact.label}: ${contact.phone}`).join('; ')}` : null,
       packs.some(pack => pack.phrases.length)

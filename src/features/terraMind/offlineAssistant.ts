@@ -53,10 +53,10 @@ export function createOfflineAnswer(question: string, countries: RestCountry[]):
   if (lower.includes('saved place') || lower.includes('nearby') || lower.includes('near me')) {
     const places = contextLine('Saved places:');
     const lastGps = contextLine('Last known GPS:');
-    const googleReferences = contextLine('Saved Google place references:');
+    const osmReferences = contextLine('Saved OpenStreetMap place references:');
     return [
       places ? `Saved offline places: ${places.replace('Saved places:', '').trim()}.` : 'No saved places are available offline.',
-      googleReferences ?? null,
+      osmReferences ?? null,
       lastGps ? `${lastGps} No live nearby search was performed.` : 'No last-known GPS position is saved; no live nearby search was performed.',
     ].filter((line): line is string => !!line).join('\n');
   }

@@ -23,10 +23,10 @@ export async function fetchNearbyPlaces(latitude: number, longitude: number, cat
     longitude: String(longitude),
     category,
   });
-  return authenticatedJson<NearbyPlace[]>(`/google/nearby?${params.toString()}`);
+  return authenticatedJson<NearbyPlace[]>(`/providers/nearby?${params.toString()}`);
 }
 
 export async function fetchRoute(origin: string, destination: string, mode: 'walking' | 'driving'): Promise<RouteSummary> {
   const params = new URLSearchParams({ origin, destination, mode });
-  return authenticatedJson<RouteSummary>(`/google/route?${params.toString()}`);
+  return authenticatedJson<RouteSummary>(`/providers/route?${params.toString()}`);
 }

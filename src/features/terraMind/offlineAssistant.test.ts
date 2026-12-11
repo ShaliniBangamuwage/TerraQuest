@@ -51,12 +51,12 @@ describe('offline TerraMind assistant', () => {
     expect(createOfflineAnswer(`Where am I?\n${context}`, [])).toContain('Offline last-known position');
   });
 
-  it('does not present Google place IDs as cached names or live nearby results', () => {
+  it('does not present place references as cached names or live nearby results', () => {
     const response = createOfflineAnswer(
-      'Show saved places near me\nSaved Google place references: 2; provider details are not cached offline.\nLast known GPS: 35.67620, 139.65030, recorded 2026-12-11T09:00:00.000Z. This is not a live location fix.',
+      'Show saved places near me\nSaved OpenStreetMap place references: 2; provider details are not cached offline.\nLast known GPS: 35.67620, 139.65030, recorded 2026-12-11T09:00:00.000Z. This is not a live location fix.',
       [],
     );
-    expect(response).toContain('Saved Google place references: 2');
+    expect(response).toContain('Saved OpenStreetMap place references: 2');
     expect(response).toContain('No live nearby search was performed');
     expect(response).not.toContain('Tokyo Museum');
   });

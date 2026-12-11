@@ -255,8 +255,8 @@ export function CountryDetailsScreen({
           ))}
         </View>
         <View style={{ flexDirection: 'row', gap: spacing[12] }}>
-          {country.maps?.googleMaps ? (
-            <Pressable accessibilityRole="link" onPress={() => void Linking.openURL(country.maps!.googleMaps!)} style={{ flex: 1, height: 48, borderRadius: radii.pill, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 8 }}>
+          {(country.maps?.openStreetMaps ?? country.maps?.googleMaps) ? (
+            <Pressable accessibilityRole="link" onPress={() => void Linking.openURL((country.maps?.openStreetMaps ?? country.maps?.googleMaps)!)} style={{ flex: 1, height: 48, borderRadius: radii.pill, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 8 }}>
               <Feather name="map" size={18} color={colors.onAccent} />
               <Text style={{ color: colors.onAccent, fontWeight: '700' }}>Open map</Text>
             </Pressable>

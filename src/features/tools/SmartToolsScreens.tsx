@@ -96,7 +96,7 @@ export function TranslatorScreen({ navigation }: ToolProps<'Translator'>) {
       return;
     }
     try {
-      const response = await authenticatedJson<{ translatedText: string }>('/google/translate', {
+      const response = await authenticatedJson<{ translatedText: string }>('/providers/translate', {
         method: 'POST',
         body: JSON.stringify({ text: text.trim(), ...(source === 'auto' ? {} : { source }), target }),
       });
@@ -112,7 +112,7 @@ export function TranslatorScreen({ navigation }: ToolProps<'Translator'>) {
   return (
     <ScrollView style={{ flex: 1, backgroundColor: colors.background }} contentContainerStyle={{ width: '100%', maxWidth: layout.contentMaxWidth, alignSelf: 'center', padding: layout.gutter, gap: spacing[16], paddingBottom: 128 }}>
       <BrandHeader compact showBack />
-      <ScreenIntro eyebrow="Travel language assistant" title="Translate clearly" description="Use Google Cloud Translation when configured, plus offline essential phrases." />
+      <ScreenIntro eyebrow="Travel language assistant" title="Translate clearly" description="Use free online translation when available, plus offline essential phrases." />
       <View style={{ flexDirection: 'row', gap: 8 }}>
         <Pressable accessibilityRole="button" accessibilityLabel="Choose source language" onPress={() => setLanguagePicker('source')} style={{ flex: 1, minHeight: 52, borderRadius: radii[12], borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, paddingHorizontal: 14, justifyContent: 'center' }}>
           <Text style={{ color: colors.secondary, fontSize: 10 }}>FROM</Text>
