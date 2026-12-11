@@ -2,6 +2,13 @@ import { Injectable, BadRequestException, ServiceUnavailableException } from '@n
 import { CountriesService, type Country } from '../countries/countries.service';
 import { PrismaService } from '../prisma/prisma.service';
 
+type FrankfurterRate = {
+  base: string;
+  quote: string;
+  date: string;
+  rate: number;
+};
+
 @Injectable()
 export class CountryToolsService {
   constructor(
@@ -51,9 +58,45 @@ export class CountryToolsService {
     }
     const source = this.code(from);
     const target = this.code(to);
-    const url = new URL('https://api.frankfurter.app/latest');
-    url.search = new URLSearchParams({ amount: String(amount), from: source, to: target }).toString();
-    return this.fetchJson(url.toString());
+    if (source === target) {
+      return {
+        amount,
+        base: source,
+        date: new Date().toISOString().slice(0, 10),
+        rates: { [target]: amount },
+      };
+    }
+
+    const url = new URL('https://api.frankfurter.dev/v2/rates');
+    url.search = new URLSearchParams({ base: source, quotes: target }).toString();
+    const result = await this.fetchJson<unknown>(url.toString());
+    if (!Array.isArray(result)) {
+      throw new ServiceUnavailableException('Exchange-rate provider returned an invalid response.');
+    }
+    const entry = (result as unknown[]).find((item): item is FrankfurterRate =>
+      typeof item === 'object' &&
+      item !== null &&
+      'base' in item &&
+      item.base === source &&
+      'quote' in item &&
+      item.quote === target &&
+      'date' in item &&
+      typeof item.date === 'string' &&
+      /^\d{4}-\d{2}-\d{2}$/.test(item.date) &&
+      'rate' in item &&
+      typeof item.rate === 'number' &&
+      Number.isFinite(item.rate) &&
+      item.rate > 0,
+    );
+    if (!entry) {
+      throw new ServiceUnavailableException('No exchange rate is available for this currency pair.');
+    }
+    return {
+      amount,
+      base: source,
+      date: entry.date,
+      rates: { [target]: amount * entry.rate },
+    };
   }
 
   async worldTime(code: string) {

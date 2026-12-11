@@ -35,6 +35,29 @@ describe('FreeProvidersService', () => {
     }]);
   });
 
+  it('maps cached OpenStreetMap reverse-geocode fields', async () => {
+    const fetch = jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({
+      address: {
+        city: 'Colombo',
+        state: 'Western Province',
+        country: 'Sri Lanka',
+      },
+    }), { status: 200 }));
+
+    await expect(service.reverseGeocode(6.9271, 79.8612)).resolves.toEqual({
+      city: 'Colombo',
+      subregion: null,
+      region: 'Western Province',
+      country: 'Sri Lanka',
+    });
+    expect(fetch).toHaveBeenCalledWith(
+      expect.stringContaining('https://nominatim.openstreetmap.org/reverse?'),
+      expect.objectContaining({ headers: { 'User-Agent': expect.any(String) } }),
+    );
+    await service.reverseGeocode(6.9271, 79.8612);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   it('maps OSRM distance and duration to route summaries', async () => {
     jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({
       routes: [{ distance: 1250, duration: 900 }],

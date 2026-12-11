@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Linking, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Linking, Platform, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import * as Location from 'expo-location';
 import { useIsFocused } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -8,7 +8,7 @@ import { useAppSelector } from '../../app/hooks';
 import { useTheme } from '../../theme/ThemeProvider';
 import { BrandHeader, ScreenIntro, SkeletonBlock } from '../../shared/components/ExpeditionUI';
 import { getLayout } from '../../theme/tokens';
-import { fetchNearbyPlaces, fetchRoute, type NearbyPlace } from '../../services/api/travelApi';
+import { fetchNearbyPlaces, fetchRoute, reverseGeocodeLocation, type NearbyPlace } from '../../services/api/travelApi';
 import { getForegroundLocationFix } from '../../services/foregroundLocation';
 import { formatDistance, getDistanceMeters } from './radarUtils';
 import {
@@ -46,6 +46,7 @@ export function LiveRadarScreen({ navigation }: NativeStackScreenProps<RootStack
     timestamp: number;
   } | null>(null);
   const [address, setAddress] = useState<{ city?: string | null; subregion?: string | null; region?: string | null; country?: string | null } | null>(null);
+  const [addressUnavailable, setAddressUnavailable] = useState(false);
   const [category, setCategory] = useState<(typeof categories)[number][0]>('tourist_attraction');
   const [routeMode, setRouteMode] = useState<'walking' | 'driving'>('walking');
   const [routeSummary, setRouteSummary] = useState<string | null>(null);
@@ -100,9 +101,22 @@ export function LiveRadarScreen({ navigation }: NativeStackScreenProps<RootStack
     if (reverseGeocode) {
       addressRef.current = null;
       setAddress(null);
+      setAddressUnavailable(false);
     }
     persistLocation(next, reverseGeocode ? null : addressRef.current);
     if (!reverseGeocode) return;
+    if (Platform.OS === 'web') {
+      void reverseGeocodeLocation(next.coords.latitude, next.coords.longitude).then(nextAddress => {
+        if (sequence !== geocodeSequenceRef.current) return;
+        addressRef.current = nextAddress;
+        setAddress(nextAddress);
+        setAddressUnavailable(!nextAddress || !Object.values(nextAddress).some(Boolean));
+        persistLocation(next, nextAddress);
+      }).catch(() => {
+        if (sequence === geocodeSequenceRef.current) setAddressUnavailable(true);
+      });
+      return;
+    }
     void Location.reverseGeocodeAsync({
       latitude: next.coords.latitude,
       longitude: next.coords.longitude,
@@ -117,9 +131,10 @@ export function LiveRadarScreen({ navigation }: NativeStackScreenProps<RootStack
       } : null;
       addressRef.current = nextAddress;
       setAddress(nextAddress);
+      setAddressUnavailable(!nextAddress || !Object.values(nextAddress).some(Boolean));
       persistLocation(next, nextAddress);
     }).catch(() => {
-      // Keep the latest GPS fix even when reverse geocoding is temporarily unavailable.
+      if (sequence === geocodeSequenceRef.current) setAddressUnavailable(true);
     });
   }, [persistLocation]);
 
@@ -361,6 +376,9 @@ export function LiveRadarScreen({ navigation }: NativeStackScreenProps<RootStack
           <Text style={{ color: colors.secondary, fontSize: 12 }}>
             {location.coords.latitude.toFixed(5)}, {location.coords.longitude.toFixed(5)} · accuracy {Math.round(location.coords.accuracy ?? 0)} m
           </Text>
+          {addressUnavailable ? (
+            <Text style={{ color: colors.secondary, fontSize: 11 }}>City and country are unavailable; GPS coordinates remain available.</Text>
+          ) : null}
           <Text style={{ color: colors.secondary, fontSize: 11 }}>
             Updated {new Date(location.timestamp).toLocaleString()} · saved places {savedCount}
           </Text>

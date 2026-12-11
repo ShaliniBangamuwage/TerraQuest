@@ -31,6 +31,20 @@ export class NearbyPlacesQueryDto {
   category?: string;
 }
 
+export class ReverseGeocodeQueryDto {
+  @Type(() => Number)
+  @IsNumber({ allowNaN: false, allowInfinity: false })
+  @Min(-90)
+  @Max(90)
+  latitude!: number;
+
+  @Type(() => Number)
+  @IsNumber({ allowNaN: false, allowInfinity: false })
+  @Min(-180)
+  @Max(180)
+  longitude!: number;
+}
+
 export class RouteQueryDto {
   @IsString()
   @MinLength(1)

@@ -16,6 +16,13 @@ export type NearbyPlace = {
   mapsUrl: string;
 };
 
+export type ReverseGeocodedAddress = {
+  city: string | null;
+  subregion: string | null;
+  region: string | null;
+  country: string | null;
+};
+
 type OverpassElement = {
   id?: number;
   lat?: number;
@@ -40,6 +47,7 @@ const categoryFilters: Record<string, string[]> = {
 export class FreeProvidersService {
   private readonly providerRequests = new Map<string, number[]>();
   private readonly nearbyCache = new Map<string, { expiresAt: number; items: NearbyPlace[] }>();
+  private readonly reverseGeocodeCache = new Map<string, { expiresAt: number; address: ReverseGeocodedAddress }>();
 
   async nearbyPlaces(latitude: number, longitude: number, category = 'tourist_attraction'): Promise<NearbyPlace[]> {
     if (!Number.isFinite(latitude) || !Number.isFinite(longitude) ||
@@ -112,6 +120,70 @@ export class FreeProvidersService {
       this.nearbyCache.set(cacheKey, { expiresAt: Date.now() + 10 * 60_000, items: places });
     }
     return places;
+  }
+
+  async reverseGeocode(latitude: number, longitude: number): Promise<ReverseGeocodedAddress> {
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude) ||
+        latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
+      throw new BadRequestException('Latitude or longitude is invalid.');
+    }
+    const cacheKey = `${latitude.toFixed(3)},${longitude.toFixed(3)}`;
+    const cached = this.reverseGeocodeCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) return cached.address;
+
+    this.enforceProviderLimit('nominatim', 10);
+    const url = new URL('https://nominatim.openstreetmap.org/reverse');
+    url.search = new URLSearchParams({
+      format: 'jsonv2',
+      latitude: String(latitude),
+      longitude: String(longitude),
+      zoom: '10',
+      addressdetails: '1',
+    }).toString();
+    let response: Response;
+    try {
+      response = await fetch(url.toString(), {
+        signal: AbortSignal.timeout(12_000),
+        headers: { 'User-Agent': 'TerraQuest/4.0 (offline travel companion)' },
+      });
+    } catch {
+      throw new ServiceUnavailableException('OpenStreetMap reverse geocoding is temporarily unavailable.');
+    }
+    if (response.status === 429) {
+      throw new HttpException('OpenStreetMap reverse geocoding is temporarily rate limited.', HttpStatus.TOO_MANY_REQUESTS);
+    }
+    if (!response.ok) {
+      throw new ServiceUnavailableException('OpenStreetMap reverse geocoding is temporarily unavailable.');
+    }
+
+    let payload: unknown;
+    try {
+      payload = await response.json();
+    } catch {
+      throw new ServiceUnavailableException('OpenStreetMap returned an invalid address response.');
+    }
+    const address = typeof payload === 'object' && payload !== null && 'address' in payload &&
+      typeof payload.address === 'object' && payload.address !== null
+      ? payload.address as Record<string, unknown>
+      : null;
+    if (!address) {
+      throw new ServiceUnavailableException('OpenStreetMap returned an invalid address response.');
+    }
+    const firstString = (...values: unknown[]) => values.find(
+      (value): value is string => typeof value === 'string' && value.trim().length > 0,
+    )?.trim() ?? null;
+    const result: ReverseGeocodedAddress = {
+      city: firstString(address.city, address.town, address.village, address.municipality, address.hamlet),
+      subregion: firstString(address.county, address.state_district),
+      region: firstString(address.state, address.region),
+      country: firstString(address.country),
+    };
+    if (this.reverseGeocodeCache.size >= 500) {
+      const oldest = this.reverseGeocodeCache.keys().next().value;
+      if (oldest) this.reverseGeocodeCache.delete(oldest);
+    }
+    this.reverseGeocodeCache.set(cacheKey, { expiresAt: Date.now() + 24 * 60 * 60_000, address: result });
+    return result;
   }
 
   async route(origin: string, destination: string, mode: 'walking' | 'driving') {

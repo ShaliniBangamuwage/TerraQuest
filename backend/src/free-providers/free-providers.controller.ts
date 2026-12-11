@@ -2,7 +2,7 @@ import { Body, Controller, Get, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { AuthGuard } from '../auth/auth.guard';
-import { NearbyPlacesQueryDto, RouteQueryDto, TranslateTextDto } from './free-providers.dto';
+import { NearbyPlacesQueryDto, ReverseGeocodeQueryDto, RouteQueryDto, TranslateTextDto } from './free-providers.dto';
 import { FreeProvidersService } from './free-providers.service';
 
 @ApiTags('free travel providers')
@@ -15,6 +15,12 @@ export class FreeProvidersController {
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   nearby(@Query() query: NearbyPlacesQueryDto) {
     return this.providers.nearbyPlaces(query.latitude, query.longitude, query.category);
+  }
+
+  @Get('reverse-geocode')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  reverseGeocode(@Query() query: ReverseGeocodeQueryDto) {
+    return this.providers.reverseGeocode(query.latitude, query.longitude);
   }
 
   @Get('route')

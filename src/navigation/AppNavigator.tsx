@@ -5,7 +5,7 @@ import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { DarkTheme, DefaultTheme, NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { Image, Pressable, ScrollView, StatusBar, useWindowDimensions, View, Text } from 'react-native';
+import { Image, Platform, Pressable, ScrollView, StatusBar, useWindowDimensions, View, Text } from 'react-native';
 import * as Network from 'expo-network';
 import { useAppDispatch, useAppSelector } from '../app/hooks';
 import { restoreSession } from '../features/auth/authSlice';
@@ -34,6 +34,20 @@ import { navigationRef } from './navigationRef';
 const Stack = createNativeStackNavigator<RootStackParamList>();
 const AuthStack = createNativeStackNavigator<AuthStackParamList>();
 const Tabs = createBottomTabNavigator<AppTabParamList>();
+
+function blurHiddenWebFocus() {
+  if (Platform.OS !== 'web' || typeof document === 'undefined' || typeof window === 'undefined') return;
+  window.requestAnimationFrame(() => {
+    const activeElement = document.activeElement;
+    if (
+      typeof HTMLElement !== 'undefined' &&
+      activeElement instanceof HTMLElement &&
+      activeElement.closest('[aria-hidden="true"]')
+    ) {
+      activeElement.blur();
+    }
+  });
+}
 
 const tabIcons: Record<keyof AppTabParamList, React.ComponentProps<typeof Feather>['name']> = {
   Explore: 'compass',
@@ -284,7 +298,10 @@ export default function AppNavigator() {
         ref={navigationRef}
         theme={navigationTheme}
         onReady={() => setActiveRoute(navigationRef.getCurrentRoute()?.name)}
-        onStateChange={() => setActiveRoute(navigationRef.getCurrentRoute()?.name)}
+        onStateChange={() => {
+          setActiveRoute(navigationRef.getCurrentRoute()?.name);
+          blurHiddenWebFocus();
+        }}
       >
         {user ? (
           <Stack.Navigator

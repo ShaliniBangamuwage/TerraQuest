@@ -17,6 +17,18 @@ export type RouteSummary = {
   mapsUrl: string;
 };
 
+export type LocationAddress = {
+  city: string | null;
+  subregion: string | null;
+  region: string | null;
+  country: string | null;
+};
+
+export async function reverseGeocodeLocation(latitude: number, longitude: number): Promise<LocationAddress> {
+  const params = new URLSearchParams({ latitude: String(latitude), longitude: String(longitude) });
+  return authenticatedJson<LocationAddress>(`/providers/reverse-geocode?${params.toString()}`);
+}
+
 export async function fetchNearbyPlaces(latitude: number, longitude: number, category: string): Promise<NearbyPlace[]> {
   const params = new URLSearchParams({
     latitude: String(latitude),
