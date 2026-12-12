@@ -14,3 +14,7 @@ The welcome and authentication screens bundle these portrait photographs locally
 | Serengeti, Tanzania | [photo-1516026672322-bc52d61a55d5](https://images.unsplash.com/photo-1516026672322-bc52d61a55d5) |
 
 The Sri Lankan image is distributed under CC BY-SA 4.0. Its source file is credited above; the app displays the bundled thumbnail with a portrait crop.
+
+## Atlas background map
+
+`assets/atlas-world-map.png` is a decorative raster rendering of the Natural Earth 1:110m Admin 0 country-boundary dataset, bundled for offline use. Natural Earth data is public domain and may be used without restriction: [Natural Earth Terms of Use](https://www.naturalearthdata.com/about/terms-of-use/) and [source dataset](https://github.com/nvkelso/natural-earth-vector/blob/master/geojson/ne_110m_admin_0_countries.geojson).

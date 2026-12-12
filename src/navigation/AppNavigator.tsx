@@ -30,6 +30,7 @@ import { TravelWalletScreen } from '../features/wallet/TravelWalletScreen';
 import { listDestinationPacks, listSavedPlaces, syncAccountTravelRecords } from '../services/travelStorage';
 import { onAuthenticatedSessionExpired } from '../services/api/backendApi';
 import { DigitalPassportScreen, TranslatorScreen, TravelGuardianScreen } from '../features/tools/SmartToolsScreens';
+import { AtlasBackground } from '../shared/components/ExpeditionUI';
 import type { AppTabParamList, AuthStackParamList, RootStackParamList } from './types';
 import { navigationRef } from './navigationRef';
 
@@ -90,15 +91,20 @@ function ExpeditionTabBar({ state, descriptors, navigation, insets }: BottomTabB
   return (
     <View
       style={{
-        width: isDesktop ? 252 : '100%',
-        height: isDesktop ? '100%' : 76 + insets.bottom,
+        width: isDesktop ? 252 : '96%',
+        height: isDesktop ? '100%' : 72,
+        position: isDesktop ? 'relative' : 'absolute',
+        bottom: isDesktop ? undefined : Math.max(insets.bottom, spacing[8]),
+        alignSelf: isDesktop ? undefined : 'center',
         paddingTop: isDesktop ? insets.top + spacing[24] : spacing[8],
-        paddingBottom: isDesktop ? spacing[20] : Math.max(insets.bottom, spacing[8]),
+        paddingBottom: isDesktop ? spacing[20] : spacing[8],
         paddingHorizontal: isDesktop ? spacing[20] : spacing[8],
         backgroundColor: colors.surface,
         borderRightWidth: isDesktop ? 1 : 0,
         borderTopWidth: isDesktop ? 0 : 1,
+        borderWidth: isDesktop ? 0 : 1,
         borderColor: colors.border,
+        borderRadius: isDesktop ? 0 : radii[24],
         justifyContent: 'space-between',
       }}
     >
@@ -212,7 +218,7 @@ function MainTabs() {
         tabBarInactiveTintColor: colors.secondary,
         tabBarIcon: ({ color, size }) => <Feather name={tabIcons[tabRoute.name]} color={color} size={size} />,
         sceneStyle: {
-          backgroundColor: colors.background,
+          backgroundColor: 'transparent',
           maxWidth: isDesktop ? undefined : '100%',
           paddingTop: tabRoute.name === 'TerraReels' ? 0 : insets.top,
           paddingRight: tabRoute.name === 'TerraReels' ? 0 : insets.right,
@@ -305,7 +311,8 @@ export default function AppNavigator() {
 
   if (restoring) {
     return (
-      <View accessibilityRole="progressbar" style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingTop: insets.top, paddingRight: insets.right, paddingBottom: insets.bottom, paddingLeft: insets.left, backgroundColor: colors.background }}>
+      <View accessibilityRole="progressbar" style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingTop: insets.top, paddingRight: insets.right, paddingBottom: insets.bottom, paddingLeft: insets.left, backgroundColor: colors.ocean }}>
+        <AtlasBackground />
         <Text style={{ color: colors.text }}>Restoring your expedition…</Text>
       </View>
     );
@@ -313,7 +320,8 @@ export default function AppNavigator() {
 
   return (
     <TerraMindAssistantProvider>
-    <View style={{ flex: 1, backgroundColor: colors.background }}>
+    <View style={{ flex: 1, backgroundColor: colors.ocean }}>
+      {activeRoute !== 'Atlas' && activeRoute !== 'TerraReels' ? <AtlasBackground /> : null}
       <StatusBar
         barStyle={isDark ? 'light-content' : 'dark-content'}
       />

@@ -21,7 +21,7 @@ import { loadCachedCountries, refreshCountries } from '../countries/countriesSli
 import { isNetworkOnline, shouldRefreshOnReconnect } from '../countries/offlineUtils';
 import { loadFavourites, toggleFavourite } from '../favourites/favouritesSlice';
 import type { RestCountry } from '../../services/api/restCountries';
-import { BrandHeader, DestinationImage, ScreenIntro, SkeletonBlock } from '../../shared/components/ExpeditionUI';
+import { BrandHeader, DestinationImage, GlassCard, ScreenIntro, SkeletonBlock } from '../../shared/components/ExpeditionUI';
 import { useTheme } from '../../theme/ThemeProvider';
 import { getLayout } from '../../theme/tokens';
 import { useTerraMindAssistant } from '../terraMind/TerraMindAssistantContext';
@@ -49,18 +49,13 @@ export function CountryCard({
   const isFavourite = favourites.some(item => item.cca3 === country.cca3);
 
   return (
-    <View
-      style={{
-        width: compact ? (isTablet ? 250 : 228) : undefined,
-        minHeight: compact ? 278 : 246,
-        borderRadius: radii[24],
-        overflow: 'hidden',
-        position: 'relative',
-        backgroundColor: colors.surface,
-        borderWidth: 1,
-        borderColor: colors.border,
-      }}
-    >
+    <GlassCard style={{
+      width: compact ? (isTablet ? 250 : 228) : undefined,
+      minHeight: compact ? 278 : 246,
+      borderRadius: radii[24],
+      overflow: 'hidden',
+      position: 'relative',
+    }}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`Open ${country.name.common} country details`}
@@ -108,7 +103,7 @@ export function CountryCard({
       >
         <Feather name="heart" size={19} color={isFavourite ? colors.accent : '#FFFFFF'} fill={isFavourite ? colors.accent : 'transparent'} />
       </Pressable>
-    </View>
+    </GlassCard>
   );
 }
 

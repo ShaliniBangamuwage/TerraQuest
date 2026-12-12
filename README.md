@@ -134,7 +134,8 @@ Swagger documents the full current API at `http://localhost:3000/api/docs`. Dumm
 - Offline banners, cache hydration, reconnect refresh, retry states and account-scoped local data
 - PostgreSQL-backed NestJS registration, login, refresh sessions, logout, profile, password change and account deletion
 - Argon2id password hashing; native SecureStore tokens and web HttpOnly cookies
-- Persistent account preferences and Neo-Expedition light/dark/system themes
+- Persistent account preferences and Atlas Glass light/dark/system themes
+- Bundled Natural Earth Atlas background with translucent, responsive glass surfaces and floating mobile navigation
 - Online TerraMind conversation history and Groq tool-calling when configured; clearly labelled local fallback otherwise
 - Five-tab Explore / TerraReels / Atlas / Favourites / Profile navigation with a persistent floating TerraMind assistant and country/reel context
 - Pixabay-backed, attributed destination photography and portrait travel videos; server-side 24-hour search caching and hosted image assets

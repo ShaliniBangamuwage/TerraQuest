@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Feather } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Image, Pressable, Text, View, useWindowDimensions, type ImageStyle, type StyleProp, type ViewStyle } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -8,6 +9,41 @@ import type { RootStackParamList } from '../../navigation/types';
 import type { RestCountry } from '../../services/api/restCountries';
 import { getPixabayPhotos, type PixabayPhoto } from '../../services/api/pixabayMedia';
 import { useTheme } from '../../theme/ThemeProvider';
+import { atlasBackgroundGradients } from '../../theme/tokens';
+
+export function AtlasBackground() {
+  const { colors, isDark } = useTheme();
+  const { width, height } = useWindowDimensions();
+  const mapHeight = Math.min(height, Math.max(width / 2, 200));
+  const mapTop = Math.max(0, (height - mapHeight) / 2);
+  return (
+    <View pointerEvents="none" style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: colors.ocean }}>
+      <Image
+        accessibilityIgnoresInvertColors
+        source={require('../../../assets/atlas-world-map.png')}
+        resizeMode="stretch"
+        style={{ position: 'absolute', top: mapTop, left: 0, width, height: mapHeight, opacity: isDark ? 1 : 0.23 }}
+      />
+      <LinearGradient
+        colors={isDark ? atlasBackgroundGradients.dark : atlasBackgroundGradients.light}
+        locations={[0, 0.55, 1]}
+        style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}
+      />
+    </View>
+  );
+}
+
+export function GlassCard({ children, style }: { children: React.ReactNode; style?: StyleProp<ViewStyle> }) {
+  const { colors, radii } = useTheme();
+  return (
+    <View style={[
+      { borderRadius: radii[20], borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
+      style,
+    ]}>
+      {children}
+    </View>
+  );
+}
 
 const destinationPhotos: Record<string, string> = {
   AUS: 'https://images.unsplash.com/photo-1506973035872-a4ec16b8e8d9?auto=format&fit=crop&w=1200&q=85',
@@ -81,7 +117,7 @@ export function BrandHeader({
       </View>
       <View style={{ flex: 1 }}>
         <Text style={{ color: brandTextColor, fontFamily: typography.heading, fontSize: compact ? 17 : 20, fontWeight: '900', letterSpacing: 1.1 }}>
-          TERRA<Text style={{ color: onImage ? '#D4FA75' : colors.accent }}>QUEST</Text>
+          TERRA<Text style={{ color: onImage ? '#D4FA75' : colors.highlight }}>QUEST</Text>
         </Text>
         {!compact ? (
           <Text style={{ color: brandSecondaryColor, fontFamily: typography.mono, fontSize: 9, letterSpacing: 1, marginTop: 2 }}>

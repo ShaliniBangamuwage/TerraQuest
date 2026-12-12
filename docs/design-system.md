@@ -1,14 +1,17 @@
-# TerraQuest — Neo-Expedition 2.0
+# TerraQuest — Atlas Glass
 
 ## Identity
-TerraQuest pairs editorial destination photography with a calm, map-inspired field-guide interface. Feather icons, generous breathing room, and bento-like destination features distinguish it from generic booking dashboards.
+TerraQuest pairs destination photography with a locally bundled, geographically accurate world map and translucent field-guide surfaces. Feather icons, restrained emerald/lime accents, and generous breathing room distinguish it from generic booking dashboards.
 
 ## Semantic colours
-Dark: background `#090D0B`, surface `#101713`, elevated `#1A2420`, lime accent `#D4FA75`, forest accent surface `#25382C`, primary text `#F5F3EB`, secondary text `#A3B5A5`, muted text `#77867D`, border `#2A3930`.
+Dark: ocean `#031722`, navy overlay `rgba(3,23,34,0.48)`, glass surface `rgba(7,31,44,0.9)`, raised glass `rgba(18,70,83,0.84)`, emerald accent `#22C55E`, lime highlight `#D4FA75`, primary text `#F5F8FA`, secondary text `#B8CBD3`.
 
-Light: background `#F6F5EF`, surface `#FFFFFF`, secondary surface `#EAEFE7`, action green `#214D38`, lime accent `#C9F36A`, primary text `#14251C`, secondary text `#53685B`, border `#DCE4D9`.
+Light: pale ocean `#DCECF0`, translucent ice overlay `rgba(234,244,247,0.58)`, glass surface `rgba(250,253,254,0.93)`, action green `#176B45`, primary text `#102B37`, secondary text `#385B68`.
 
-The theme tokens also define success, warning, error, and offline states. Selected controls use theme-specific accent surfaces and accessible foregrounds.
+The theme tokens also define success, warning, error, and offline states. Selected controls use theme-specific accent surfaces and accessible foregrounds. A darkened overlay is applied independently of the bundled map image so text is never faded with its background.
+
+## Atlas background and glass surfaces
+`AtlasBackground` renders a bundled Natural Earth map texture behind app screens. It is hidden on the functional Atlas and full-screen TerraReels routes. Cards, search fields, secondary buttons, and the floating bottom tab bar use shared translucent theme surfaces; the map layer never intercepts touches. The map data is public domain; see [image attributions](./image-attributions.md).
 
 ## Typography
 - Headings: Space Grotesk

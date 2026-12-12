@@ -1,7 +1,10 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useEffect, useRef, useState } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 import type { CompositeScreenProps } from '@react-navigation/native';
-import { Alert, Image, Platform, Pressable, ScrollView, Share, Switch, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { Feather } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
+import { Alert, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Share, Switch, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -12,6 +15,7 @@ import { clearAuthenticatedUser, logout, updateAuthenticatedUser } from '../auth
 import { createCollection, loadCollections, removeCollection, renameCollection } from '../collections/collectionsSlice';
 import { AppButton } from '../../shared/components/AppButton';
 import { authenticatedJson, cacheAuthenticatedUser, clearCachedAuthenticatedUser } from '../../services/api/backendApi';
+import { listJournalEntries, listTrips, type TravelJournalEntry, type Trip } from '../../services/travelStorage';
 import {
   clearReelHistory,
   fetchReelHistory,
@@ -27,7 +31,7 @@ import {
 import { clearSessionCredentials } from '../../services/storage/secureSessionStorage';
 import { clearCachedCountries } from '../../services/repositories/countryRepository';
 import { useTheme } from '../../theme/ThemeProvider';
-import { BrandHeader, PixabayPhotoImage, ScreenIntro } from '../../shared/components/ExpeditionUI';
+import { BrandHeader, GlassCard } from '../../shared/components/ExpeditionUI';
 import { getLayout } from '../../theme/tokens';
 
 type ProfileProps = CompositeScreenProps<
@@ -35,10 +39,69 @@ type ProfileProps = CompositeScreenProps<
   NativeStackScreenProps<RootStackParamList>
 >;
 
+type ProfileSectionId = 'journey' | 'essentials' | 'preferences' | 'account';
+
+function ProfileAccordion({
+  title,
+  subtitle,
+  icon,
+  expanded,
+  onPress,
+  children,
+}: {
+  title: string;
+  subtitle: string;
+  icon: ComponentProps<typeof Feather>['name'];
+  expanded: boolean;
+  onPress: () => void;
+  children: ReactNode;
+}) {
+  const { colors, spacing, radii, typography } = useTheme();
+  return (
+    <GlassCard style={{ padding: spacing[12], gap: expanded ? spacing[12] : 0 }}>
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded }} onPress={onPress} style={{ minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: spacing[12] }}>
+        <View style={{ width: 42, height: 42, borderRadius: radii[14], backgroundColor: colors.accentSoft, alignItems: 'center', justifyContent: 'center' }}>
+          <Feather name={icon} size={19} color={colors.accent} />
+        </View>
+        <View style={{ flex: 1, gap: 3 }}>
+          <Text style={{ color: colors.text, fontFamily: typography.heading, fontSize: 16, fontWeight: '800' }}>{title}</Text>
+          <Text numberOfLines={2} style={{ color: colors.secondary, fontSize: 11 }}>{subtitle}</Text>
+        </View>
+        <Feather name={expanded ? 'chevron-up' : 'chevron-down'} size={19} color={colors.secondary} />
+      </Pressable>
+      {expanded ? <View style={{ gap: spacing[12] }}>{children}</View> : null}
+    </GlassCard>
+  );
+}
+
+function ProfileLinkRow({
+  title,
+  detail,
+  icon,
+  onPress,
+}: {
+  title: string;
+  detail: string;
+  icon: ComponentProps<typeof Feather>['name'];
+  onPress: () => void;
+}) {
+  const { colors, spacing, radii } = useTheme();
+  return (
+    <Pressable accessibilityRole="button" onPress={onPress} style={{ minHeight: 58, flexDirection: 'row', alignItems: 'center', gap: spacing[12], borderRadius: radii[14], backgroundColor: colors.background, paddingHorizontal: spacing[12] }}>
+      <Feather name={icon} size={18} color={colors.accent} />
+      <View style={{ flex: 1, gap: 3 }}>
+        <Text numberOfLines={1} style={{ color: colors.text, fontWeight: '700', fontSize: 13 }}>{title}</Text>
+        <Text numberOfLines={2} style={{ color: colors.secondary, fontSize: 11 }}>{detail}</Text>
+      </View>
+      <Feather name="chevron-right" size={17} color={colors.secondary} />
+    </Pressable>
+  );
+}
+
 export function ProfileScreen({ navigation }: ProfileProps) {
   const dispatch = useAppDispatch();
   const auth = useAppSelector(state => state.auth);
-  const favourites = useAppSelector(state => state.favourites.items);
+  const favourites = useAppSelector(state => state.favourites);
   const countries = useAppSelector(state => state.countries);
   const collections = useAppSelector(state => state.collections);
   const preference = useAppSelector(state => state.preferences.theme);
@@ -51,6 +114,7 @@ export function ProfileScreen({ navigation }: ProfileProps) {
   const [renamingCollectionId, setRenamingCollectionId] = useState<string | null>(null);
   const [renamedCollectionName, setRenamedCollectionName] = useState('');
   const [creatingCollection, setCreatingCollection] = useState(false);
+  const [collectionsManagerOpen, setCollectionsManagerOpen] = useState(false);
   const creatingCollectionRef = useRef(false);
   const [logoutError, setLogoutError] = useState<string | null>(null);
   const [profileName, setProfileName] = useState(auth.user?.fullName ?? '');
@@ -73,6 +137,25 @@ export function ProfileScreen({ navigation }: ProfileProps) {
   const [reelSettingsBusy, setReelSettingsBusy] = useState(false);
   const [reelSettingsError, setReelSettingsError] = useState<string | null>(null);
   const [notificationsEnabled, setNotificationsEnabled] = useState(false);
+  const [expandedSections, setExpandedSections] = useState<Record<ProfileSectionId, boolean>>({
+    journey: true,
+    essentials: false,
+    preferences: false,
+    account: false,
+  });
+  const [editingProfile, setEditingProfile] = useState(false);
+  const [profilePhotoUri, setProfilePhotoUri] = useState<string | null>(auth.user?.avatarUrl ?? null);
+  const [coverPhotoUri, setCoverPhotoUri] = useState<string | null>(null);
+  const [profileMediaError, setProfileMediaError] = useState<string | null>(null);
+  const [profileTravelData, setProfileTravelData] = useState<{
+    ownerId: string;
+    trips: Trip[];
+    entries: TravelJournalEntry[];
+  } | null>(null);
+  const [profileDataError, setProfileDataError] = useState<{ ownerId: string; message: string } | null>(null);
+
+  const profilePhotoKey = `terraquest.profile.photo.v1.${ownerId}`;
+  const coverPhotoKey = `terraquest.profile.cover.v1.${ownerId}`;
 
   useEffect(() => {
     void dispatch(loadCollections());
@@ -119,6 +202,66 @@ export function ProfileScreen({ navigation }: ProfileProps) {
     }
     return () => { active = false; };
   }, [dispatch, ownerId]);
+
+  useEffect(() => {
+    let active = true;
+    void Promise.all([listTrips(ownerId), listJournalEntries(ownerId)])
+      .then(([trips, entries]) => {
+        if (!active) return;
+        setProfileTravelData({ ownerId, trips, entries });
+      })
+      .catch(error => {
+        if (active) setProfileDataError({
+          ownerId,
+          message: error instanceof Error ? error.message : 'Travel statistics could not be loaded.',
+        });
+      });
+    return () => { active = false; };
+  }, [ownerId]);
+
+  useEffect(() => {
+    let active = true;
+    void Promise.all([
+      AsyncStorage.getItem(profilePhotoKey),
+      AsyncStorage.getItem(coverPhotoKey),
+    ]).then(([photo, cover]) => {
+      if (!active) return;
+      setProfilePhotoUri(photo ?? auth.user?.avatarUrl ?? null);
+      setCoverPhotoUri(cover);
+    }).catch(() => {
+      if (active) setProfileMediaError('Saved profile photos could not be loaded.');
+    });
+    return () => { active = false; };
+  }, [auth.user?.avatarUrl, coverPhotoKey, profilePhotoKey]);
+
+  function toggleSection(section: ProfileSectionId) {
+    setExpandedSections(current => ({ ...current, [section]: !current[section] }));
+  }
+
+  function openProfileEditor() {
+    setProfileName(auth.user?.fullName ?? '');
+    setExpandedSections(current => ({ ...current, account: true }));
+    setEditingProfile(true);
+  }
+
+  async function pickProfileImage(target: 'profile' | 'cover') {
+    setProfileMediaError(null);
+    try {
+      const selected = await DocumentPicker.getDocumentAsync({
+        type: 'image/*',
+        copyToCacheDirectory: true,
+        multiple: false,
+      });
+      const uri = selected.canceled ? null : selected.assets[0]?.uri;
+      if (!uri) return;
+      const key = target === 'profile' ? profilePhotoKey : coverPhotoKey;
+      await AsyncStorage.setItem(key, uri);
+      if (target === 'profile') setProfilePhotoUri(uri);
+      else setCoverPhotoUri(uri);
+    } catch (error) {
+      setProfileMediaError(error instanceof Error ? error.message : 'The selected photo could not be saved.');
+    }
+  }
 
   function addCollection() {
     const name = collectionName.trim();
@@ -337,6 +480,7 @@ export function ProfileScreen({ navigation }: ProfileProps) {
         dispatch(updateAuthenticatedUser(user));
         await cacheAuthenticatedUser(user);
       }
+      setEditingProfile(false);
     } catch (error) {
       setAccountError(error instanceof Error ? error.message : 'Unable to update your profile.');
     } finally {
@@ -411,57 +555,139 @@ export function ProfileScreen({ navigation }: ProfileProps) {
   }
 
   const options: ThemePreference[] = ['system', 'light', 'dark'];
+  const today = new Date().toISOString().slice(0, 10);
+  const currentTravelData = profileTravelData?.ownerId === ownerId ? profileTravelData : null;
+  const profileTrips = currentTravelData?.trips ?? null;
+  const journalEntries = currentTravelData?.entries ?? null;
+  const countriesVisited = profileTrips
+    ? new Set(profileTrips.filter(trip => trip.endDate < today).flatMap(trip => trip.countryCodes)).size
+    : null;
+  const plannedTrips = profileTrips?.filter(trip => trip.endDate >= today).length ?? null;
+  const savedDestinations = favourites.loading ? null : favourites.items.length;
+  const travelMemories = journalEntries?.length ?? null;
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: colors.background }} contentContainerStyle={{ width: '100%', maxWidth: layout.isDesktop ? 1040 : layout.contentMaxWidth, alignSelf: 'center', padding: layout.gutter, gap: spacing[24], paddingBottom: 128 }}>
+    <ScrollView style={{ flex: 1, backgroundColor: colors.background }} contentContainerStyle={{ width: '100%', maxWidth: layout.isDesktop ? 1040 : layout.contentMaxWidth, alignSelf: 'center', padding: layout.gutter, gap: spacing[16], paddingBottom: 128 }}>
       <BrandHeader compact />
-      <View style={{ height: layout.isDesktop ? 190 : 150, borderRadius: radii[24], overflow: 'hidden', backgroundColor: colors.elevated }}>
-        <PixabayPhotoImage query="travel journal landscape road" style={{ position: 'absolute', width: '100%', height: '100%' }} />
-        <View style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(7,12,10,0.42)' }} />
-        <View style={{ flex: 1, justifyContent: 'flex-end', padding: spacing[20] }}>
-          <Text style={{ color: colors.accent, fontFamily: typography.mono, fontSize: 10, letterSpacing: 1 }}>THE FIELD JOURNAL</Text>
-          <Text style={{ color: '#FFFFFF', fontFamily: typography.heading, fontSize: 25, fontWeight: '700' }}>Your world, collected.</Text>
+      <View style={{ height: layout.isDesktop ? 225 : 195, borderRadius: radii[24], overflow: 'hidden', backgroundColor: colors.elevated }}>
+        <Image source={coverPhotoUri ? { uri: coverPhotoUri } : require('../../../assets/welcome-switzerland.jpg')} resizeMode="cover" style={{ position: 'absolute', width: '100%', height: '100%' }} />
+        <LinearGradient colors={['rgba(7,12,10,0.52)', 'rgba(7,12,10,0.08)', 'rgba(7,12,10,0.84)']} locations={[0, 0.46, 1]} style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }} />
+        <View style={{ flex: 1, justifyContent: 'space-between', padding: spacing[16] }}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Change cover photo" onPress={() => void pickProfileImage('cover')} style={{ minHeight: 40, alignSelf: 'flex-end', flexDirection: 'row', alignItems: 'center', gap: spacing[8], borderRadius: radii.pill, backgroundColor: 'rgba(7,12,10,0.72)', paddingHorizontal: spacing[12] }}>
+            <Feather name="image" size={15} color="#FFFFFF" />
+            <Text style={{ color: '#FFFFFF', fontWeight: '700', fontSize: 12 }}>Change cover</Text>
+          </Pressable>
+          <View>
+            <Text style={{ color: '#D4FA75', fontFamily: typography.mono, fontSize: 10, letterSpacing: 1 }}>YOUR TRAVEL STORY</Text>
+            <Text style={{ color: '#FFFFFF', fontFamily: typography.heading, fontSize: 24, fontWeight: '800', textShadowColor: 'rgba(0,0,0,0.75)', textShadowOffset: { width: 0, height: 2 }, textShadowRadius: 7 }}>The world, your way.</Text>
+          </View>
         </View>
       </View>
-      <ScreenIntro eyebrow="Expedition settings" title="Your profile" description="Personalize how TerraQuest travels with you." />
-      <View style={{ borderRadius: radii[20], backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, padding: spacing[20], gap: spacing[12], flexDirection: 'row', alignItems: 'center' }}>
-        {auth.user?.avatarUrl ? (
-          <Image
-            source={{ uri: auth.user.avatarUrl }}
-            accessibilityLabel={`${auth.user.fullName}'s profile photo`}
-            style={{ width: 60, height: 60, borderRadius: 30, backgroundColor: colors.elevated }}
-          />
+      <View style={{ position: 'relative', marginTop: -38, paddingTop: 48, paddingHorizontal: spacing[16], paddingBottom: spacing[16], borderRadius: radii[20], backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, gap: spacing[8] }}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Change profile photo" onPress={() => void pickProfileImage('profile')} style={{ position: 'absolute', top: -38, left: spacing[16], width: 82, height: 82, borderRadius: 41, borderWidth: 3, borderColor: colors.surface, backgroundColor: colors.accentSoft, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
+          {profilePhotoUri ? (
+            <Image source={{ uri: profilePhotoUri }} accessibilityLabel={`${auth.user?.fullName ?? 'Your'} profile photo`} resizeMode="cover" style={{ width: '100%', height: '100%' }} />
+          ) : <Feather name="user" size={32} color={colors.accent} />}
+          <View style={{ position: 'absolute', right: 0, bottom: 0, width: 27, height: 27, borderRadius: 14, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: colors.surface }}>
+            <Feather name="edit-2" size={12} color={colors.onAccent} />
+          </View>
+        </Pressable>
+        <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: spacing[12] }}>
+          <View style={{ flex: 1, gap: 4 }}>
+            <Text style={{ color: colors.accent, fontFamily: typography.mono, fontSize: 10, letterSpacing: 1 }}>YOUR PROFILE</Text>
+            <Text numberOfLines={2} style={{ color: colors.text, fontFamily: typography.heading, fontSize: 22, fontWeight: '800' }}>{auth.user?.fullName ?? 'Explorer'}</Text>
+            <Text numberOfLines={1} style={{ color: colors.secondary, fontSize: 13 }}>{auth.user?.email ?? 'Signed-in traveller'}</Text>
+          </View>
+          <Pressable accessibilityRole="button" onPress={openProfileEditor} style={{ minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: radii.pill, backgroundColor: colors.accentSoft, paddingHorizontal: spacing[12] }}>
+            <Feather name="edit-2" size={14} color={colors.accent} />
+            <Text style={{ color: colors.accent, fontWeight: '800', fontSize: 12 }}>Edit profile</Text>
+          </Pressable>
+        </View>
+        {profileMediaError ? <Text accessibilityRole="alert" style={{ color: colors.error, fontSize: 12 }}>{profileMediaError}</Text> : null}
+      </View>
+      <Modal visible={editingProfile} transparent animationType="fade" onRequestClose={() => setEditingProfile(false)}>
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined}>
+          <View style={{ flex: 1, justifyContent: 'center', padding: layout.gutter, backgroundColor: 'rgba(3,23,34,0.78)' }}>
+            <GlassCard style={{ width: '100%', maxWidth: 440, alignSelf: 'center', padding: spacing[20], gap: spacing[16] }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing[12] }}>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ color: colors.text, fontFamily: typography.heading, fontSize: 21, fontWeight: '800' }}>Edit profile</Text>
+                  <Text style={{ color: colors.secondary, fontSize: 12, marginTop: 4 }}>Update the name shown in TerraQuest.</Text>
+                </View>
+                <Pressable accessibilityRole="button" accessibilityLabel="Close profile editor" onPress={() => setEditingProfile(false)} style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}>
+                  <Feather name="x" size={20} color={colors.secondary} />
+                </Pressable>
+              </View>
+              <TextInput value={profileName} onChangeText={setProfileName} accessibilityLabel="Full name" placeholder="Full name" placeholderTextColor={colors.secondary} style={{ minHeight: 48, borderRadius: radii[14], borderWidth: 1, borderColor: colors.border, backgroundColor: colors.background, color: colors.text, paddingHorizontal: spacing[16] }} />
+              {accountError ? <Text accessibilityRole="alert" style={{ color: colors.error }}>{accountError}</Text> : null}
+              <View style={{ flexDirection: 'row', gap: spacing[8] }}>
+                <AppButton label={accountBusy ? 'Saving…' : 'Save name'} onPress={() => void saveProfile()} disabled={accountBusy || !auth.user} style={{ flex: 1 }} />
+                <AppButton label="Cancel" tone="surface" onPress={() => { setProfileName(auth.user?.fullName ?? ''); setAccountError(null); setEditingProfile(false); }} disabled={accountBusy} style={{ flex: 1 }} />
+              </View>
+            </GlassCard>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+      <View style={{ gap: spacing[8] }}>
+        <Text style={{ color: colors.text, fontFamily: typography.heading, fontSize: 19, fontWeight: '800' }}>Your travel dashboard</Text>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing[8] }}>
+          {[
+            { label: 'Countries visited', value: countriesVisited, icon: 'globe' as const },
+            { label: 'Saved destinations', value: savedDestinations, icon: 'heart' as const },
+            { label: 'Planned trips', value: plannedTrips, icon: 'map' as const },
+            { label: 'Travel memories', value: travelMemories, icon: 'book-open' as const },
+          ].map(item => (
+            <View key={item.label} style={{ flexBasis: '47%', flexGrow: 1, minWidth: 0, minHeight: 84, borderRadius: radii[16], borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, padding: spacing[12], gap: 5 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <Feather name={item.icon} size={14} color={colors.accent} />
+                <Text numberOfLines={2} style={{ flex: 1, color: colors.secondary, fontSize: 11 }}>{item.label}</Text>
+              </View>
+              <Text style={{ color: colors.text, fontFamily: typography.heading, fontSize: 24, fontWeight: '800' }}>{item.value ?? '—'}</Text>
+            </View>
+          ))}
+        </View>
+        {profileDataError?.ownerId === ownerId ? <Text accessibilityRole="alert" style={{ color: colors.offline, fontSize: 12 }}>{profileDataError.message}</Text> : null}
+      </View>
+      <ProfileAccordion title="My Journey" subtitle="Your passport, saved places and trip plans" icon="compass" expanded={expandedSections.journey} onPress={() => toggleSection('journey')}>
+        <ProfileLinkRow title="Digital passport" detail="Visited countries and travel memories" icon="book-open" onPress={() => navigation.navigate('DigitalPassport')} />
+        <ProfileLinkRow title="Travel journal" detail={`${travelMemories ?? '…'} saved memories`} icon="edit-3" onPress={() => navigation.navigate('DigitalPassport')} />
+        <ProfileLinkRow title="Favourites" detail={`${savedDestinations ?? '…'} saved destinations`} icon="heart" onPress={() => navigation.navigate('Favourites')} />
+        <ProfileLinkRow title="Collections" detail={`${collections.items.length} travel collections`} icon="folder" onPress={() => setCollectionsManagerOpen(value => !value)} />
+        {collectionsManagerOpen ? (
+          <View style={{ gap: spacing[8], padding: spacing[12], borderRadius: radii[14], backgroundColor: colors.background }}>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <TextInput value={collectionName} onChangeText={setCollectionName} placeholder="Name a collection" placeholderTextColor={colors.secondary} onSubmitEditing={addCollection} style={{ flex: 1, minHeight: 48, borderRadius: radii.pill, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, color: colors.text, paddingHorizontal: spacing[12] }} />
+              <AppButton label={creatingCollection ? 'Creating…' : 'Create'} onPress={addCollection} disabled={collections.loading || creatingCollection} style={{ minWidth: 82 }} />
+            </View>
+            {collections.error ? <Text accessibilityRole="alert" style={{ color: colors.error }}>{collections.error}</Text> : null}
+            {collections.syncError ? <Text accessibilityRole="alert" style={{ color: colors.offline }}>{collections.syncError}</Text> : null}
+            {collections.items.length === 0 ? <Text style={{ color: colors.secondary, fontSize: 12 }}>Create a collection, then save countries from their detail pages.</Text> : collections.items.map(collection => (
+              <View key={collection.id} style={{ minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: spacing[8], borderRadius: radii[12], backgroundColor: colors.surface, paddingHorizontal: spacing[8] }}>
+                <View style={{ flex: 1 }}>
+                  {renamingCollectionId === collection.id ? (
+                    <TextInput accessibilityLabel={`Rename ${collection.name}`} value={renamedCollectionName} onChangeText={setRenamedCollectionName} onSubmitEditing={() => saveCollectionRename(collection.id)} placeholder="Collection name" placeholderTextColor={colors.secondary} style={{ minHeight: 40, color: colors.text, borderBottomWidth: 1, borderBottomColor: colors.accent }} />
+                  ) : <Text numberOfLines={1} style={{ color: colors.text, fontWeight: '700' }}>{collection.name}</Text>}
+                  <Text style={{ color: colors.secondary, fontSize: 11 }}>{collection.countryCodes.length} destinations</Text>
+                </View>
+                {renamingCollectionId === collection.id ? (
+                  <Pressable accessibilityRole="button" accessibilityLabel={`Save ${collection.name} name`} onPress={() => saveCollectionRename(collection.id)} style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}><Feather name="check" size={18} color={colors.accent} /></Pressable>
+                ) : (
+                  <Pressable accessibilityRole="button" accessibilityLabel={`Rename ${collection.name}`} onPress={() => startCollectionRename(collection.id, collection.name)} style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}><Feather name="edit-2" size={16} color={colors.accent} /></Pressable>
+                )}
+                <Pressable accessibilityRole="button" accessibilityLabel={`Delete ${collection.name}`} onPress={() => void dispatch(removeCollection(collection.id))} style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}><Feather name="trash-2" size={16} color={colors.error} /></Pressable>
+              </View>
+            ))}
+          </View>
         ) : null}
-        <View style={{ flex: 1, gap: 6 }}>
-          <Text style={{ color: colors.accent, fontFamily: typography.mono, fontSize: 11 }}>TERRAQUEST MEMBER</Text>
-          <Text style={{ color: colors.text, fontFamily: typography.heading, fontSize: 24 }}>
-            {auth.user?.fullName ?? 'Explorer'}
-          </Text>
-          <Text style={{ color: colors.secondary }}>{auth.user?.email ?? 'Signed-in traveller'}</Text>
-        </View>
-      </View>
-      <View style={{ gap: spacing[12] }}>
-        <Text style={{ color: colors.text, fontFamily: typography.heading, fontSize: 20 }}>Local backup</Text>
-        <Text style={{ color: colors.secondary, fontSize: 12, lineHeight: 18 }}>
-          Export or restore TerraQuest data stored on this device. This does not upload the backup or require a cloud account.
-        </Text>
-        <AppButton label="Export local JSON backup" tone="surface" onPress={() => void exportLocalBackup()} disabled={accountBusy} />
-        <AppButton label="Import local JSON backup" tone="surface" onPress={() => void importLocalBackup()} disabled={accountBusy} />
-      </View>
-      <View style={{ gap: spacing[12] }}>
-        <Text style={{ color: colors.text, fontFamily: typography.heading, fontSize: 20 }}>Account profile</Text>
-        <TextInput value={profileName} onChangeText={setProfileName} placeholder="Full name" placeholderTextColor={colors.secondary} style={{ height: 48, borderRadius: radii.pill, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, color: colors.text, paddingHorizontal: spacing[16] }} />
-        <AppButton label={accountBusy ? 'Saving…' : 'Save name'} onPress={() => void saveProfile()} disabled={accountBusy || !auth.user} />
-      </View>
-      <View style={{ flexDirection: 'row', gap: spacing[12] }}>
-        <View style={{ flex: 1, borderRadius: radii[16], backgroundColor: colors.surface, padding: spacing[16] }}>
-          <Text style={{ color: colors.accent, fontFamily: typography.heading, fontSize: 28 }}>{favourites.length}</Text>
-          <Text style={{ color: colors.secondary }}>Saved countries</Text>
-        </View>
-        <View style={{ flex: 1, borderRadius: radii[16], backgroundColor: colors.surface, padding: spacing[16] }}>
-          <Text style={{ color: colors.accent, fontFamily: typography.heading, fontSize: 28 }}>{countries.items.length}</Text>
-          <Text style={{ color: colors.secondary }}>Cached countries</Text>
-        </View>
-      </View>
+        <ProfileLinkRow title="Trip planner" detail={`${plannedTrips ?? '…'} upcoming trips`} icon="map" onPress={() => navigation.navigate('TripPlanner')} />
+      </ProfileAccordion>
+      <ProfileAccordion title="Travel Essentials" subtitle="Helpful tools for the road" icon="briefcase" expanded={expandedSections.essentials} onPress={() => toggleSection('essentials')}>
+        <ProfileLinkRow title="Travel wallet" detail="Budgets and trip expenses" icon="credit-card" onPress={() => navigation.navigate('TravelWallet')} />
+        <ProfileLinkRow title="Translator" detail="Translate words and useful phrases" icon="message-circle" onPress={() => navigation.navigate('Translator')} />
+        <ProfileLinkRow title="Travel Guardian" detail="Emergency contacts and safety information" icon="shield" onPress={() => navigation.navigate('TravelGuardian')} />
+        <ProfileLinkRow title="Offline destination packs" detail="Keep trip essentials available offline" icon="download" onPress={() => navigation.navigate('OfflinePacks')} />
+        <ProfileLinkRow title="Live Radar" detail="Discover nearby places and route options" icon="navigation" onPress={() => navigation.navigate('LiveRadar')} />
+      </ProfileAccordion>
+      <ProfileAccordion title="Preferences" subtitle="Appearance, notifications and privacy" icon="sliders" expanded={expandedSections.preferences} onPress={() => toggleSection('preferences')}>
       <View style={{ gap: spacing[12] }}>
         <Text style={{ color: colors.text, fontFamily: typography.heading, fontSize: 20 }}>Appearance</Text>
         <View style={{ flexDirection: 'row', gap: 8 }}>
@@ -556,63 +782,14 @@ export function ProfileScreen({ navigation }: ProfileProps) {
           </Text>
         </View>
       ) : null}
-      <View style={{ gap: spacing[12] }}>
-        <Text style={{ color: colors.text, fontFamily: typography.heading, fontSize: 20 }}>Collections</Text>
-        <View style={{ flexDirection: 'row', gap: 8 }}>
-          <TextInput
-            value={collectionName}
-            onChangeText={setCollectionName}
-            placeholder="Name a collection"
-            placeholderTextColor={colors.secondary}
-            onSubmitEditing={addCollection}
-            style={{ flex: 1, height: 48, borderRadius: radii.pill, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, color: colors.text, paddingHorizontal: spacing[16] }}
-          />
-          <AppButton
-            label={collections.loading ? 'Loading…' : creatingCollection ? 'Creating…' : 'Create'}
-            onPress={addCollection}
-            disabled={collections.loading || creatingCollection}
-            style={{ minWidth: 88 }}
-          />
-        </View>
-        {collections.error ? <Text accessibilityRole="alert" style={{ color: colors.error }}>{collections.error}</Text> : null}
-        {collections.syncError ? <Text accessibilityRole="alert" style={{ color: colors.offline }}>{collections.syncError}</Text> : null}
-        {collections.items.length === 0 ? (
-          <Text style={{ color: colors.secondary }}>Create a collection, then save countries from their detail pages.</Text>
-        ) : collections.items.map(collection => (
-          <View key={collection.id} style={{ minHeight: 60, borderRadius: radii[12], backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, paddingHorizontal: spacing[16], flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing[12] }}>
-            <View style={{ flex: 1 }}>
-              {renamingCollectionId === collection.id ? (
-                <TextInput
-                  accessibilityLabel={`Rename ${collection.name}`}
-                  value={renamedCollectionName}
-                  onChangeText={setRenamedCollectionName}
-                  onSubmitEditing={() => saveCollectionRename(collection.id)}
-                  placeholder="Collection name"
-                  placeholderTextColor={colors.secondary}
-                  style={{ minHeight: 40, color: colors.text, borderBottomWidth: 1, borderBottomColor: colors.accent }}
-                />
-              ) : <Text style={{ color: colors.text, fontWeight: '700' }}>{collection.name}</Text>}
-              <Text style={{ color: colors.secondary, fontSize: 12 }}>{collection.countryCodes.length} destinations</Text>
-            </View>
-            {renamingCollectionId === collection.id ? (
-              <>
-                <Pressable accessibilityRole="button" accessibilityLabel={`Save ${collection.name} name`} onPress={() => saveCollectionRename(collection.id)} style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}>
-                  <Text style={{ color: colors.accent }}>Save</Text>
-                </Pressable>
-                <Pressable accessibilityRole="button" accessibilityLabel="Cancel collection rename" onPress={() => setRenamingCollectionId(null)} style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}>
-                  <Text style={{ color: colors.secondary }}>Cancel</Text>
-                </Pressable>
-              </>
-            ) : (
-              <Pressable accessibilityRole="button" accessibilityLabel={`Rename ${collection.name}`} onPress={() => startCollectionRename(collection.id, collection.name)} style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}>
-                <Text style={{ color: colors.accent }}>Rename</Text>
-              </Pressable>
-            )}
-            <Pressable accessibilityRole="button" accessibilityLabel={`Delete ${collection.name}`} onPress={() => void dispatch(removeCollection(collection.id))} style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}>
-              <Text style={{ color: colors.error }}>Delete</Text>
-            </Pressable>
-          </View>
-        ))}
+      </ProfileAccordion>
+      <ProfileAccordion title="Account" subtitle="Profile, security, backups and sign out" icon="user" expanded={expandedSections.account} onPress={() => toggleSection('account')}>
+      <ProfileLinkRow title="Edit profile" detail="Update your display name" icon="user" onPress={openProfileEditor} />
+      <View style={{ gap: spacing[8], padding: spacing[12], borderRadius: radii[14], backgroundColor: colors.background }}>
+        <Text style={{ color: colors.text, fontWeight: '700' }}>Local backup</Text>
+        <Text style={{ color: colors.secondary, fontSize: 12, lineHeight: 18 }}>Export or restore data stored on this device. Backups are not uploaded.</Text>
+        <AppButton label="Export local JSON backup" tone="surface" onPress={() => void exportLocalBackup()} disabled={accountBusy} />
+        <AppButton label="Import local JSON backup" tone="surface" onPress={() => void importLocalBackup()} disabled={accountBusy} />
       </View>
       <View style={{ gap: spacing[12] }}>
         <Text style={{ color: colors.text, fontFamily: typography.heading, fontSize: 20 }}>Change password</Text>
@@ -639,6 +816,7 @@ export function ProfileScreen({ navigation }: ProfileProps) {
         <Text style={{ color: colors.error, fontWeight: '700' }}>Log out</Text>
       </Pressable>
       {logoutError ? <Text accessibilityRole="alert" style={{ color: colors.error }}>{logoutError}</Text> : null}
+      </ProfileAccordion>
     </ScrollView>
   );
 }
