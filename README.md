@@ -1,14 +1,5 @@
 # TerraQuest
 
-**Discover without limits.**
-
-TerraQuest is an offline-first global discovery and travel intelligence mobile application for IN3210 — Mobile Applications Development, University of Moratuwa.
-
-- Index number: 234053C
-- Assigned domain: Travel & Countries
-- Compulsory twist: Offline-first
-- Official bonus: persistent dark mode
-- Submission deadline: 13 December 2026, 11:59 PM
 
 ## Platform
 
