@@ -327,10 +327,10 @@ export function HomeScreen({ navigation }: TabProps<'Explore'>) {
                 <Text style={{ color: colors.muted, fontFamily: typography.mono, fontSize: 10, letterSpacing: 1 }}>A GOOD PLACE TO BEGIN</Text>
                 <Text style={{ color: colors.text, fontFamily: typography.heading, fontSize: 23, fontWeight: '700' }}>Choose your next trail.</Text>
               </View>
-              {quickActions.map((item, index) => (
-                <Pressable key={item.title} accessibilityRole="button" onPress={item.action} style={{ flex: 1, minHeight: 78, borderRadius: radii[20], borderWidth: 1, borderColor: colors.border, backgroundColor: index === 2 ? colors.accentSoft : colors.surface, paddingHorizontal: spacing[16], flexDirection: 'row', alignItems: 'center', gap: spacing[12] }}>
-                  <View style={{ width: 42, height: 42, borderRadius: radii[14], backgroundColor: index === 2 ? colors.accent : colors.elevated, alignItems: 'center', justifyContent: 'center' }}>
-                    <Feather name={item.icon as React.ComponentProps<typeof Feather>['name']} size={19} color={index === 2 ? colors.onAccent : colors.accent} />
+              {quickActions.map(item => (
+                <Pressable key={item.title} accessibilityRole="button" onPress={item.action} style={{ flex: 1, minHeight: 78, borderRadius: radii[20], borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, paddingHorizontal: spacing[16], flexDirection: 'row', alignItems: 'center', gap: spacing[12] }}>
+                  <View style={{ width: 42, height: 42, borderRadius: radii[14], backgroundColor: colors.elevated, alignItems: 'center', justifyContent: 'center' }}>
+                    <Feather name={item.icon as React.ComponentProps<typeof Feather>['name']} size={19} color={colors.accent} />
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text style={{ color: colors.text, fontFamily: typography.heading, fontSize: 15, fontWeight: '700' }}>{item.title}</Text>
@@ -345,10 +345,10 @@ export function HomeScreen({ navigation }: TabProps<'Explore'>) {
       ) : null}
       {!layout.isDesktop ? (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing[12] }}>
-          {quickActions.map((item, index) => (
-            <Pressable key={item.title} accessibilityRole="button" onPress={item.action} style={{ flexBasis: layout.isTablet ? '23%' : '47%', flexGrow: 1, minHeight: 104, borderRadius: radii[20], borderWidth: 1, borderColor: colors.border, backgroundColor: index === 2 ? colors.accentSoft : colors.surface, padding: spacing[16], justifyContent: 'space-between' }}>
-              <View style={{ width: 38, height: 38, borderRadius: radii[12], backgroundColor: index === 2 ? colors.accent : colors.elevated, alignItems: 'center', justifyContent: 'center' }}>
-                <Feather name={item.icon as React.ComponentProps<typeof Feather>['name']} size={18} color={index === 2 ? colors.onAccent : colors.accent} />
+          {quickActions.map(item => (
+            <Pressable key={item.title} accessibilityRole="button" onPress={item.action} style={({ pressed }) => ({ flexBasis: layout.isTablet ? '23%' : '47%', flexGrow: 1, minHeight: 104, borderRadius: radii[20], borderWidth: 1, borderColor: colors.border, backgroundColor: pressed ? colors.accentSoft : colors.surface, padding: spacing[16], justifyContent: 'space-between', opacity: pressed ? 0.92 : 1 })}>
+              <View style={{ width: 38, height: 38, borderRadius: radii[12], backgroundColor: colors.elevated, alignItems: 'center', justifyContent: 'center' }}>
+                <Feather name={item.icon as React.ComponentProps<typeof Feather>['name']} size={18} color={colors.accent} />
               </View>
               <View>
                 <Text style={{ color: colors.text, fontSize: 14, fontWeight: '700' }}>{item.title}</Text>

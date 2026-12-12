@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { Image, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { Feather } from '@expo/vector-icons';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { CompositeScreenProps } from '@react-navigation/native';
@@ -8,7 +9,7 @@ import type { AppTabParamList, RootStackParamList } from '../../navigation/types
 import { useAppSelector } from '../../app/hooks';
 import { trackTravelInterest } from '../../services/api/reels';
 import { useTheme } from '../../theme/ThemeProvider';
-import { BrandHeader, DestinationImage, ScreenIntro } from '../../shared/components/ExpeditionUI';
+import { BrandHeader, ScreenIntro } from '../../shared/components/ExpeditionUI';
 import { getLayout } from '../../theme/tokens';
 
 type Props = CompositeScreenProps<
@@ -28,6 +29,10 @@ export function MapScreen({ navigation }: Props) {
   const [query, setQuery] = useState('');
   const [sortBy, setSortBy] = useState<'name' | 'population'>('name');
   const [interestError, setInterestError] = useState<string | null>(null);
+  const [selectedCode, setSelectedCode] = useState<string | null>(null);
+  const [mapZoom, setMapZoom] = useState(1);
+  const [mapOffset, setMapOffset] = useState({ x: 0, y: 0 });
+  const [pinchStartZoom, setPinchStartZoom] = useState(1);
 
   const filteredCountries = useMemo(() => items
     .filter(country =>
@@ -41,7 +46,6 @@ export function MapScreen({ navigation }: Props) {
       : left.name.common.localeCompare(right.name.common)),
   [items, query, selectedRegion, sortBy]);
 
-  const regionCountry = filteredCountries[0] ?? items[0];
   const regionCounts = useMemo(() => Object.fromEntries(
     regions.filter(region => region !== 'All').map(region => [
       region,
@@ -56,6 +60,26 @@ export function MapScreen({ navigation }: Props) {
         .catch(error => setInterestError(error instanceof Error ? error.message : 'Atlas preference sync failed.'));
     }
   }
+
+  const mapGesture = useMemo(() => {
+    const pan = Gesture.Pan()
+      .onUpdate(event => {
+        if (mapZoom <= 1) return;
+        const limit = 48 * mapZoom;
+        setMapOffset({
+          x: Math.max(-limit, Math.min(limit, event.translationX)),
+          y: Math.max(-limit, Math.min(limit, event.translationY)),
+        });
+      });
+    const pinch = Gesture.Pinch()
+      .onBegin(() => {
+        setPinchStartZoom(mapZoom);
+      })
+      .onUpdate(event => {
+        setMapZoom(Math.max(1, Math.min(4, pinchStartZoom * event.scale)));
+      });
+    return Gesture.Simultaneous(pan, pinch);
+  }, [mapZoom, pinchStartZoom]);
 
   return (
     <ScrollView
@@ -105,42 +129,99 @@ export function MapScreen({ navigation }: Props) {
         })}
       </ScrollView>
 
-      {regionCountry ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`Open featured ${regionCountry.name.common} country`}
-          onPress={() => navigation.navigate('CountryDetails', { countryCode: regionCountry.cca3 })}
-          style={{ height: layout.isTablet ? 300 : 220, borderRadius: radii[24], overflow: 'hidden', backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border }}
-        >
-          <DestinationImage country={regionCountry} style={{ position: 'absolute', width: '100%', height: '100%' }} />
-          <View style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(7,12,10,0.38)' }} />
-          <View style={{ position: 'absolute', left: spacing[16], right: spacing[16], bottom: spacing[16], gap: 6 }}>
-            <View style={{ alignSelf: 'flex-start', borderRadius: radii.pill, backgroundColor: 'rgba(9,13,11,0.72)', paddingHorizontal: 10, paddingVertical: 7 }}>
-              <Text style={{ color: colors.accent, fontFamily: typography.mono, fontSize: 9, letterSpacing: 0.8 }}>
-                {selectedRegion === 'All' ? 'FEATURED DESTINATION' : selectedRegion.toUpperCase()}
-              </Text>
-            </View>
-            <Text numberOfLines={2} style={{ color: '#FFFFFF', fontFamily: typography.heading, fontSize: layout.isTablet ? 36 : 30, lineHeight: layout.isTablet ? 42 : 36, fontWeight: '800' }}>
-              {regionCountry.name.common}
-            </Text>
-            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-              <Text numberOfLines={1} style={{ flex: 1, color: '#F5F3EB', fontSize: 13 }}>
-                {regionCountry.capital?.[0] ?? regionCountry.subregion ?? regionCountry.region ?? 'Explore destination'}
-              </Text>
-              <View style={{ minHeight: 44, borderRadius: radii.pill, backgroundColor: colors.accent, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 7 }}>
-                <Text style={{ color: colors.onAccent, fontWeight: '800', fontSize: 12 }}>Explore</Text>
-                <Feather name="arrow-up-right" size={15} color={colors.onAccent} />
-              </View>
-            </View>
-          </View>
-        </Pressable>
-      ) : (
-        <View style={{ height: 220, borderRadius: radii[24], backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center', padding: spacing[20] }}>
-          <Feather name="globe" size={34} color={colors.accent} />
-          <Text style={{ color: colors.text, fontFamily: typography.heading, fontSize: 18, marginTop: 12 }}>No destinations to show</Text>
-          <Text style={{ color: colors.secondary, textAlign: 'center', marginTop: 6 }}>Connect to refresh the catalogue or clear the search.</Text>
+      <GestureDetector gesture={mapGesture}>
+      <View
+        accessibilityLabel="Interactive coordinate map. Drag to pan and pinch to zoom."
+        style={{ height: layout.isDesktop ? 390 : layout.isTablet ? 330 : 280, borderRadius: radii[24], overflow: 'hidden', backgroundColor: colors.elevated, borderWidth: 1, borderColor: colors.border }}
+      >
+        <View style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, transform: [{ translateX: mapOffset.x }, { translateY: mapOffset.y }, { scale: mapZoom }] }}>
+          {[1, 2, 3, 4].map(line => (
+            <View key={`lat-${line}`} style={{ position: 'absolute', top: `${line * 20}%`, left: 0, right: 0, height: 1, backgroundColor: colors.border, opacity: 0.72 }} />
+          ))}
+          {[1, 2, 3, 4, 5].map(line => (
+            <View key={`lon-${line}`} style={{ position: 'absolute', left: `${line * 16.66}%`, top: 0, bottom: 0, width: 1, backgroundColor: colors.border, opacity: 0.72 }} />
+          ))}
+          {[
+            { left: '12%', top: '34%', width: '18%', height: '23%' },
+            { left: '25%', top: '58%', width: '11%', height: '19%' },
+            { left: '43%', top: '27%', width: '10%', height: '19%' },
+            { left: '50%', top: '43%', width: '18%', height: '30%' },
+            { left: '68%', top: '31%', width: '18%', height: '27%' },
+            { left: '82%', top: '63%', width: '10%', height: '12%' },
+          ].map((shape, index) => (
+            <View
+              key={`continent-${index}`}
+              style={{ position: 'absolute', left: shape.left, top: shape.top, width: shape.width, height: shape.height, borderRadius: 999, backgroundColor: colors.accent, opacity: 0.09 }}
+            />
+          ))}
+          {filteredCountries.filter(country => country.latlng?.length === 2).slice(0, 180).map(country => {
+            const [latitude, longitude] = country.latlng ?? [0, 0];
+            const left = ((longitude + 180) / 360) * 100;
+            const top = ((90 - latitude) / 180) * 100;
+            const selected = selectedCode === country.cca3;
+            return (
+              <Pressable
+                key={country.cca3}
+                accessibilityRole="button"
+                accessibilityLabel={`Map location: ${country.name.common}`}
+                onPress={() => setSelectedCode(country.cca3)}
+                style={{
+                  position: 'absolute',
+                  left: `${Math.max(2, Math.min(98, left))}%`,
+                  top: `${Math.max(8, Math.min(92, top))}%`,
+                  width: selected ? 30 : 24,
+                  height: selected ? 30 : 24,
+                  marginLeft: selected ? -15 : -12,
+                  marginTop: selected ? -15 : -12,
+                  borderRadius: radii.pill,
+                  backgroundColor: selected ? colors.accent : `${colors.accent}99`,
+                  borderWidth: selected ? 2 : 1,
+                  borderColor: colors.background,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                {selected ? <View style={{ width: 6, height: 6, borderRadius: radii.pill, backgroundColor: colors.onAccent }} /> : null}
+              </Pressable>
+            );
+          })}
         </View>
-      )}
+
+        <View style={{ position: 'absolute', top: 12, left: 12, right: 12, flexDirection: 'row', justifyContent: 'space-between', pointerEvents: 'none' }}>
+          <Text style={{ color: colors.accent, fontFamily: typography.mono, fontSize: 9, letterSpacing: 0.8 }}>OFFLINE COORDINATE ATLAS</Text>
+          <Text style={{ color: colors.secondary, fontFamily: typography.mono, fontSize: 9 }}>{Math.round(mapZoom * 100)}%</Text>
+        </View>
+
+        <View style={{ position: 'absolute', top: 42, right: 10, gap: 6 }}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Zoom in" onPress={() => setMapZoom(value => Math.min(4, value * 1.25))} style={{ width: 44, height: 44, borderRadius: radii[12], borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center' }}>
+            <Feather name="plus" size={18} color={colors.text} />
+          </Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="Zoom out" onPress={() => setMapZoom(value => { if (value <= 1) setMapOffset({ x: 0, y: 0 }); return Math.max(1, value / 1.25); })} style={{ width: 44, height: 44, borderRadius: radii[12], borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center' }}>
+            <Feather name="minus" size={18} color={colors.text} />
+          </Pressable>
+        </View>
+
+        {selectedCode ? (() => {
+          const selectedCountry = items.find(country => country.cca3 === selectedCode);
+          if (!selectedCountry) return null;
+          return (
+            <View style={{ position: 'absolute', left: 10, right: 64, bottom: 10, minHeight: 58, borderRadius: radii[14], borderWidth: 1, borderColor: colors.border, backgroundColor: 'rgba(9,13,11,0.88)', paddingHorizontal: 12, paddingVertical: 8, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text numberOfLines={1} style={{ color: '#FFFFFF', fontFamily: typography.heading, fontSize: 14, fontWeight: '800' }}>{selectedCountry.name.common}</Text>
+                <Text numberOfLines={1} style={{ color: '#C4CEC6', fontSize: 10 }}>{selectedCountry.latlng?.join('°, ') ? `${selectedCountry.latlng?.[0]}°, ${selectedCountry.latlng?.[1]}°` : 'Coordinates unavailable'}</Text>
+              </View>
+              <Pressable accessibilityRole="button" accessibilityLabel={`Open ${selectedCountry.name.common}`} onPress={() => navigation.navigate('CountryDetails', { countryCode: selectedCountry.cca3 })} style={{ width: 44, height: 44, borderRadius: radii.pill, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center' }}>
+                <Feather name="arrow-up-right" size={18} color={colors.onAccent} />
+              </Pressable>
+            </View>
+          );
+        })() : (
+          <View style={{ position: 'absolute', left: 10, bottom: 10, borderRadius: radii[12], backgroundColor: 'rgba(9,13,11,0.78)', paddingHorizontal: 10, paddingVertical: 8 }}>
+            <Text style={{ color: '#F5F3EB', fontSize: 10 }}>Tap a point · pinch to zoom · drag to pan</Text>
+          </View>
+        )}
+      </View>
+      </GestureDetector>
 
       <View style={{ gap: spacing[12] }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing[12] }}>
@@ -174,7 +255,7 @@ export function MapScreen({ navigation }: Props) {
           <Text accessibilityRole="alert" style={{ color: colors.offline }}>{interestError}</Text>
         ) : null}
 
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing[12] }}>
+        <View style={{ gap: 8 }}>
           {filteredCountries.map(country => (
             <Pressable
               key={country.cca3}
@@ -182,28 +263,34 @@ export function MapScreen({ navigation }: Props) {
               accessibilityLabel={`Open ${country.name.common} country profile`}
               onPress={() => navigation.navigate('CountryDetails', { countryCode: country.cca3 })}
               style={{
-                width: layout.isDesktop ? '23%' : layout.isTablet ? '31.5%' : '100%',
-                minHeight: layout.isTablet ? 220 : 176,
-                borderRadius: radii[20],
-                overflow: 'hidden',
+                minHeight: 72,
+                borderRadius: radii[16],
                 backgroundColor: colors.surface,
                 borderWidth: 1,
-                borderColor: colors.border,
+                borderColor: selectedCode === country.cca3 ? colors.accent : colors.border,
+                paddingHorizontal: spacing[12],
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: spacing[12],
               }}
             >
-              <DestinationImage country={country} style={{ width: '100%', height: layout.isTablet ? 144 : 118 }} />
-              <View style={{ flex: 1, minHeight: 58, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing[8], paddingHorizontal: spacing[12], paddingVertical: spacing[8] }}>
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text numberOfLines={1} style={{ color: colors.text, fontFamily: typography.heading, fontSize: 16, fontWeight: '800' }}>
-                    {country.name.common}
-                  </Text>
-                  <Text numberOfLines={1} style={{ color: colors.secondary, fontSize: 11, marginTop: 3 }}>
-                    {country.capital?.[0] ?? country.subregion ?? country.region ?? country.cca3}
-                  </Text>
+              {country.flags?.png ? (
+                <Image source={{ uri: country.flags.png }} resizeMode="cover" style={{ width: 48, height: 32, borderRadius: 6, borderWidth: 1, borderColor: colors.border }} />
+              ) : (
+                <View style={{ width: 48, height: 32, borderRadius: 6, backgroundColor: colors.elevated, alignItems: 'center', justifyContent: 'center' }}>
+                  <Text style={{ color: colors.secondary, fontFamily: typography.mono, fontSize: 9 }}>{country.cca3}</Text>
                 </View>
-                <View style={{ width: 38, height: 38, borderRadius: radii.pill, backgroundColor: colors.accentSoft, alignItems: 'center', justifyContent: 'center' }}>
-                  <Feather name="chevron-right" size={18} color={colors.accent} />
-                </View>
+              )}
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text numberOfLines={1} style={{ color: colors.text, fontFamily: typography.heading, fontSize: 16, fontWeight: '800' }}>
+                  {country.name.common}
+                </Text>
+                <Text numberOfLines={1} style={{ color: colors.secondary, fontSize: 11, marginTop: 3 }}>
+                  {country.capital?.[0] ?? country.subregion ?? country.region ?? country.cca3} · {country.region ?? 'Region unavailable'}
+                </Text>
+              </View>
+              <View style={{ width: 38, height: 38, borderRadius: radii.pill, backgroundColor: colors.accentSoft, alignItems: 'center', justifyContent: 'center' }}>
+                <Feather name="chevron-right" size={18} color={colors.accent} />
               </View>
             </Pressable>
           ))}
