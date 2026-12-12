@@ -363,8 +363,11 @@ export function LiveRadarScreen({ navigation }: NativeStackScreenProps<RootStack
       const saved = await savePlace(ownerId, {
         provider: 'osm',
         placeId: place.id,
-        name: 'Saved OpenStreetMap place',
-        category: 'saved_osm_place',
+        name: place.name,
+        category: place.category,
+        ...(place.address ? { address: place.address } : {}),
+        latitude: place.latitude,
+        longitude: place.longitude,
         ...(countryCode ? { countryCode } : {}),
       });
       setSavedPlaceBookmarks(saved);

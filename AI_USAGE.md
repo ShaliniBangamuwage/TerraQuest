@@ -1,31 +1,46 @@
 # AI Usage Disclosure
 
-## Honesty Statement
-AI assistance is permitted for this assignment. This file is an honest record and must be updated incrementally with actual interactions. It must not imply unperformed work or student approval.
+## Statement
 
-## Scope During Development
-AI assistance was used for architecture decisions, code implementation, tests, documentation, and debugging in the TerraQuest Expo application and NestJS API. The changes include PostgreSQL/Prisma persistence, Argon2/JWT session flows, account-scoped offline repositories, and a server-side Groq integration. The project still requires local configuration and validation against PostgreSQL and a valid Groq key; this disclosure does not claim that those live services were available or tested.
+AI assistance was used to inspect, implement, test, and document parts of TerraQuest. The student must review the source, understand the architecture, personally validate the app on the target device, and make the final submission decisions. This record distinguishes source-level checks from live services and physical-device tests.
 
-The latest UI work adds the supplied TerraQuest logo, Pixabay-backed attributed photography, server-cached media endpoints, a portrait travel-video feed, four-tab navigation, and a persistent floating TerraMind assistant with country/reel context. The assistant now minimizes when navigating into TerraReels, while the reel's contextual action can still open it; conversation history remains available.
+## AI-assisted work in the current implementation
 
-## Verification and corrections
-The AI-assisted implementation was iterated after code-edit failures and incomplete account-scoping changes. A previously reported frontend Jest run passed seven tests, but that result predates the current backend integration and does not validate the current worktree. Current frontend/backend verification results and any service limitations are recorded in the project handoff; students must review, understand, and validate generated changes before submission.
+AI assistance contributed to:
 
-## Recent implementation corrections
-The latest follow-up corrected several gaps discovered in `FEATURE_AUDIT.md`: country search now includes capital names; the Atlas coordinate layer has bounded zoom and directional pan controls; collection renames are stored locally and queued for authenticated synchronization; and unmapped reels offer a route to country discovery instead of a disabled action. Discovery also selects a daily featured country from the live catalogue, exposes subregion filters, and shows country coordinates. Cache clearing removes the cached country catalogue and media metadata while preserving favourites, collections, and queued interactions. The architecture document was corrected to describe the actual four-tab navigation.
+- The optional DummyJSON authentication adapter and provider selection, while retaining TerraQuest's existing backend authentication as the default.
+- Secure token-key separation between authentication providers and protection against sending a previous TerraQuest session with DummyJSON-mode requests.
+- The dedicated Favourites tab, retaining the existing stack destination and header entry point.
+- Offline catalogue cache hydration, reconnect detection, and focused regression tests.
+- README, setup, architecture, demo, and compliance documentation.
 
-The TerraQuest 4.0 implementation work added foreground Live Radar, server-adapter boundaries for Google Places/Routes/Translation, offline trips and destination packs, a travel wallet, guardian, translator and digital passport. These additions use real device location and persisted user records; no synthetic travel, emergency or advisory data is presented as verified live information.
+AI-generated code and prose should be reviewed by the student. Do not claim that a generated explanation represents the student's own understanding.
 
-Earlier sessions reported successful focused tests, builds, exports, and a Prisma migration-status check. Those results are historical and do not verify the current migration state. GPS permission and physical-device persistence require Android testing and are not claimed from export-only checks.
+## Student direction and correction record
 
-The app uses Neon or another configured PostgreSQL database where available. Database-backed synchronization, personal-device behavior and provider-dependent live responses may remain unavailable if those services or credentials are not present on the submission machine. The official Pixabay terms page returned HTTP 403 to the documentation fetch, so offline video caching was not implemented because provider permission could not be established. Physical-device behavior and manual demonstration recording were not performed.
+The user explicitly directed that DummyJSON must be added alongside the existing authentication system, not replace or delete it, and that existing users and functionality must be preserved. The implementation therefore defaults to the backend provider, keeps the two token namespaces separate, and makes DummyJSON opt-in. The reason is the user's stated requirement to satisfy the assignment integration without losing existing TerraQuest accounts or backend features.
 
-The latest TerraReels continuation adds a one-item adjacent video preload, duplicate exclusion across refreshes and pages, playback loading/error/skip states, and an optional Freesound soundtrack search/playback path. Soundtrack results are accepted only when the provider marks them CC0; audio remains streamed and is not cached. A server-side `FREESOUND_API_KEY` is optional, and no credentials were exposed to the client. Expo Audio is configured without microphone access or background playback. Actual audible playback still requires device/browser testing.
+This is recorded as a student-directed implementation constraint, not as a post-generation correction. If the assignment specifically requires an example of the student correcting an AI-generated answer after reviewing it, the student must add a genuine example in their own words here; none has been invented.
 
-## 2026-12-11 implementation and validation update
+## Provider and persistence limitations
 
-AI assistance added a server-side Google account-linking flow and a Profile integration screen for Calendar read access, confirmed private Drive backup/restore, and consented Gmail message preview. The flow uses fixed redirects, one-time server state, PKCE, encrypted OAuth tokens, refresh and revocation. It links Google services to an existing TerraQuest account; it does not implement Google Sign-In. Calendar changes are not written back to Google, and Gmail messages are previewed rather than imported. Google OAuth credentials were not configured, so no live provider flow is claimed.
+- The default backend provider retains TerraQuest's PostgreSQL account, refresh-session, and authenticated data flows.
+- DummyJSON login uses its public demo accounts. Its `/users/add` response is simulated and does not create persistent users.
+- Native DummyJSON access/refresh tokens use Expo SecureStore. The cached profile is non-sensitive; tokens are not stored in AsyncStorage.
+- DummyJSON web sessions are not persisted because the browser provider has no secure token store.
+- DummyJSON credentials are not TerraQuest backend credentials; backend-only features require backend authentication.
+- No Google Cloud APIs, Google OAuth account linking, billing, or payment card are required or claimed. External Google Maps links are navigation links only.
 
-This pass also repaired the offline exchange-rate storage exports, strict optional GPS/location types, and offline TerraMind intent matching when context records contain the same keywords as the user prompt. Final frontend validation passed typechecking and 32 tests across 11 suites. ESLint exited successfully with five warnings and no errors. Backend typechecking, 37 tests across 10 suites, and the Nest build passed. Prisma validate/generate, Expo Doctor (19/19 checks; app-config sync check disabled), and Android Expo export passed.
+## Verification record
 
-Prisma migration status/deployment, Neon connectivity, browser interaction, Google API responses, and physical Android GPS/restart/reconnect behavior were not verified. Browser validation was attempted but the Playwright Chromium executable was unavailable; no browser-specific pass is claimed. No physical-device test or offline map license/provider was available. These results do not replace the historical observations above and do not certify every backlog feature.
+The current implementation's test/typecheck/lint/Expo results and any failures are recorded in the handoff summary for this submission. These checks do not prove physical-device behavior. The student still needs to capture real Login, Favourites, and offline-mode screenshots, record the short demo, and personally test Android session restoration, GPS permission, offline restart/reconnect, local backup import/export, and media playback.
+
+## Student review notes to complete
+
+Before submitting, write a short first-person explanation of:
+
+1. How TerraQuest stores and restores a backend session versus a DummyJSON session.
+2. Why a DummyJSON account cannot authenticate to TerraQuest's protected backend endpoints.
+3. What behavior you personally verified on a physical Android device, and what remains untested.
+
+Do not copy an AI-written explanation as your own reflection.

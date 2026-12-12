@@ -45,6 +45,12 @@ In the project root, `npm run dev:all` starts the API watcher and Expo Web toget
 
 For native Expo Go testing, set `EXPO_PUBLIC_API_URL` to `http://<computer-LAN-IP>:3000/api` before starting Expo, then scan its QR code on the same network. Never point a physical device at `localhost`. Use `npm start -- --tunnel` if the device cannot reach the development machine over LAN.
 
+### Authentication options
+
+The default `EXPO_PUBLIC_AUTH_PROVIDER=backend` preserves TerraQuest's existing PostgreSQL-backed accounts and refresh-token sessions. For the assignment's public DummyJSON authentication demonstration, set `EXPO_PUBLIC_AUTH_PROVIDER=dummyjson` in the root `.env` and restart Expo. DummyJSON mode uses its own SecureStore token namespace and does not send an existing TerraQuest backend session to API routes.
+
+DummyJSON's `POST /users/add` endpoint is simulated: it returns a user-shaped response but does not create an account that can later sign in. Use one of DummyJSON's published demo accounts to demonstrate login. Backend-only features still require the regular backend provider and a configured backend; DummyJSON credentials are not TerraQuest backend credentials.
+
 ### Exact Expo Go commands on Android
 
 1. Install the app and start from the project root:
@@ -80,7 +86,44 @@ npm start -- --go --tunnel
 - The NestJS backend owns authentication, sessions, profile data and server-side TerraMind integration. It proxies REST Countries v5 reads for Expo Web and native builds, keeping the provider API key on the server and avoiding browser CORS failures. Groq credentials are backend-only.
 
 See [docs/architecture.md](./docs/architecture.md), [docs/development-plan.md](./docs/development-plan.md), [docs/design-system.md](./docs/design-system.md), and [docs/assignment-compliance.md](./docs/assignment-compliance.md).
-See [MANUAL_SETUP.md](./MANUAL_SETUP.md) for credential, OAuth, billing, and device setup steps.
+See [MANUAL_SETUP.md](./MANUAL_SETUP.md) for local database, optional provider, and device setup steps. No Google Cloud account, OAuth credentials, billing account, or payment card is required.
+
+### Project structure and important files
+
+```text
+src/app/                 Redux store, preferences, typed hooks
+src/features/            Auth, discovery, favourites, travel, reels, tools, profile
+src/navigation/          Typed authentication/app stacks and five-tab navigation
+src/services/api/        Backend, DummyJSON, country and free-provider clients
+src/services/storage/    Secure session storage and platform persistence
+src/shared/               Reusable components, hooks, utilities, and types
+src/theme/                Theme provider, tokens, responsive layout helpers
+backend/src/              NestJS API modules, controllers, and services
+backend/prisma/           Prisma schema and checked-in migrations
+docs/screenshots/         Current genuine Explore, Atlas, and Japan-details captures
+```
+
+### Main API routes
+
+The backend base URL is `EXPO_PUBLIC_API_URL` (defaults to `http://localhost:3000/api`).
+
+| Route | Purpose |
+|---|---|
+| `GET /api/health` | Backend health check |
+| `POST /api/auth/register`, `/login`, `/refresh`, `/logout`; `GET /api/auth/me` | TerraQuest backend authentication and session |
+| `GET /api/countries`, `/api/countries/:code` | Country catalogue and details |
+| `GET /api/users/me/favourites`, `POST /api/users/me/favourites` | Authenticated saved destinations |
+| `GET /api/providers/nearby`, `/route`; `POST /api/providers/translate` | Nearby places, routing, and online translation adapters |
+| `POST /api/ai/chat` | Authenticated TerraMind request |
+
+Swagger documents the full current API at `http://localhost:3000/api/docs`. DummyJSON authentication uses `https://dummyjson.com/auth/login` and simulated `POST /users/add`; it does not replace the TerraQuest API or issue tokens that the backend accepts.
+
+### Key architecture decisions
+
+1. Keep the existing backend authentication as the default; make DummyJSON opt-in so existing TerraQuest users and data are preserved.
+2. Keep provider tokens separate and store native credentials in SecureStore; never send a DummyJSON token as a TerraQuest API credential.
+3. Use local SQLite/IndexedDB snapshots for country and favourite access, then refresh/synchronize when connectivity returns.
+4. Report unavailable providers honestly; use only cached/local records for offline behavior instead of claiming a live service worked.
 
 ## Implemented experience
 
@@ -91,7 +134,7 @@ See [MANUAL_SETUP.md](./MANUAL_SETUP.md) for credential, OAuth, billing, and dev
 - Argon2id password hashing; native SecureStore tokens and web HttpOnly cookies
 - Persistent account preferences and Neo-Expedition light/dark/system themes
 - Online TerraMind conversation history and Groq tool-calling when configured; clearly labelled local fallback otherwise
-- Four-tab Explore / TerraReels / Atlas / Profile navigation with a persistent floating TerraMind assistant and country/reel context
+- Five-tab Explore / TerraReels / Atlas / Favourites / Profile navigation with a persistent floating TerraMind assistant and country/reel context
 - Pixabay-backed, attributed destination photography and portrait travel videos; server-side 24-hour search caching and hosted image assets
 - TerraReels preloads one upcoming video, deduplicates items across feed refreshes/pages, shows playback recovery states, and can stream optional Freesound CC0 sound previews when `FREESOUND_API_KEY` is configured
 - Foreground Live Radar with Expo Location, reverse geocoding, OpenStreetMap/Overpass nearby places, OSRM routing and external navigation links
@@ -107,13 +150,15 @@ See [MANUAL_SETUP.md](./MANUAL_SETUP.md) for credential, OAuth, billing, and dev
 
 ![Japan country details](./docs/screenshots/japan-details.png)
 
+The repository currently has these three real captures. Capture Login, Favourites, and offline-mode screenshots on the target device before submitting; no placeholder or generated screenshot is presented as device evidence.
+
 ## Expo Go and native capabilities
 
 Expo SQLite and SecureStore are included in Expo Go. Standard secure key-value storage is supported; SecureStore's biometric `requireAuthentication` flow has Expo Go limitations and would need to be validated in a development build. No Android/Gradle build is required for the current workflow.
 
 ## Backend configuration
 
-Copy `backend/.env.example` to `backend/.env`. Configure `DATABASE_URL`, two distinct random JWT secrets of at least 32 characters, `WEB_ORIGINS`, and `REST_COUNTRIES_API_KEY` from the REST Countries dashboard. Optionally set `GROQ_API_KEY`, `GROQ_MODEL`, `GROQ_TIMEOUT_MS`, and `PIXABAY_API_KEY`. `PIXABAY_CACHE_DIR` can override the default ignored `backend/.cache/pixabay` media cache. Keep this file local; it is ignored by Git. Do not use `EXPO_PUBLIC_*` for secrets.
+Copy `backend/.env.example` to `backend/.env`. Configure `DATABASE_URL`, two distinct random JWT secrets of at least 32 characters, and `WEB_ORIGINS`. `REST_COUNTRIES_API_KEY` is optional but provides the complete catalogue; the no-key provider response may contain only a sample. Optionally set `GROQ_API_KEY`, `GROQ_MODEL`, `GROQ_TIMEOUT_MS`, and `PIXABAY_API_KEY`. `PIXABAY_CACHE_DIR` can override the default ignored `backend/.cache/pixabay` media cache. Keep this file local; it is ignored by Git. Do not use `EXPO_PUBLIC_*` for secrets.
 
 The Compose file starts a local PostgreSQL 16 instance. Before running it, set a local-only `POSTGRES_PASSWORD` in the shell and use matching credentials in `DATABASE_URL`. Then run `npm run prisma:generate` and `npm run db:migrate:dev` from `backend/`. For a deployed environment, use `npm run db:migrate` to apply checked-in migrations.
 
@@ -146,4 +191,4 @@ Optional TerraReels soundtracks use `GET /api/media/soundtracks?query=...`, back
 
 ## Validation and live-service limits
 
-Run frontend checks from the root and backend checks from `backend/` with `npm run typecheck` and `npm test`. The API needs PostgreSQL; genuine online AI additionally needs a valid server-side Groq key. Without these services, local offline country browsing and the labelled local TerraMind fallback remain available. No live Groq response is claimed unless a successful authenticated request has been exercised.
+Run `npm run typecheck`, `npm run lint`, and `npm test -- --runInBand` from the root. Backend tests and build require dependencies in `backend/`; PostgreSQL-backed runtime behavior requires a configured database. Genuine online AI additionally requires a valid server-side Groq key. Without these services, local cached/offline country browsing and the labelled local TerraMind fallback remain available. No live Groq response or physical-device behavior is claimed unless personally exercised.

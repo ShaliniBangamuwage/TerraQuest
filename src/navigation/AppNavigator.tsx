@@ -14,7 +14,7 @@ import { loadFavourites } from '../features/favourites/favouritesSlice';
 import { setThemePreference } from '../app/preferencesSlice';
 import { LoginScreen, OnboardingScreen, RegisterScreen, WelcomeScreen } from '../features/auth/AuthScreens';
 import { ExploreScreen, HomeScreen } from '../features/discovery/DiscoveryScreens';
-import { FavouritesScreen } from '../features/favourites/FavouritesScreen';
+import { FavouritesScreen, FavouritesTabScreen } from '../features/favourites/FavouritesScreen';
 import { ProfileScreen } from '../features/profile/ProfileScreen';
 import { MapScreen } from '../features/maps/MapScreen';
 import { CountryDetailsScreen } from '../features/countries/CountryDetailsScreen';
@@ -55,12 +55,14 @@ const tabIcons: Record<keyof AppTabParamList, React.ComponentProps<typeof Feathe
   Explore: 'compass',
   TerraReels: 'film',
   Atlas: 'map',
+  Favourites: 'heart',
   Profile: 'user',
 };
 const tabLabels: Record<keyof AppTabParamList, string> = {
   Explore: 'Explore',
   TerraReels: 'TerraReels',
   Atlas: 'Atlas',
+  Favourites: 'Favourites',
   Profile: 'Profile',
 };
 
@@ -179,7 +181,7 @@ function ExpeditionTabBar({ state, descriptors, navigation, insets }: BottomTabB
                 style={{ flex: 1, minWidth: 0, minHeight: 54, borderRadius: radii[14], alignItems: 'center', justifyContent: 'center', gap: 4, backgroundColor: isFocused ? colors.accentSoft : 'transparent' }}
               >
                 <Feather name={tabIcons[route.name as keyof AppTabParamList]} size={19} color={isFocused ? colors.accent : colors.secondary} />
-                <Text numberOfLines={1} style={{ color: isFocused ? colors.accent : colors.secondary, fontFamily: typography.body, fontSize: 10, fontWeight: isFocused ? '700' : '500' }}>
+                <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={{ color: isFocused ? colors.accent : colors.secondary, fontFamily: typography.body, fontSize: width < 360 ? 8 : 10, fontWeight: isFocused ? '700' : '500' }}>
                   {label}
                 </Text>
               </Pressable>
@@ -228,6 +230,7 @@ function MainTabs() {
       <Tabs.Screen name="Explore" component={HomeScreen} />
       <Tabs.Screen name="TerraReels" component={TerraReelsScreen} />
       <Tabs.Screen name="Atlas" component={MapScreen} />
+      <Tabs.Screen name="Favourites" component={FavouritesTabScreen} />
       <Tabs.Screen name="Profile" component={ProfileScreen} />
     </Tabs.Navigator>
   );

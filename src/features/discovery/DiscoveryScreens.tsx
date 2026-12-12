@@ -18,6 +18,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { AppTabParamList, RootStackParamList } from '../../navigation/types';
 import { useAppDispatch, useAppSelector } from '../../app/hooks';
 import { loadCachedCountries, refreshCountries } from '../countries/countriesSlice';
+import { isNetworkOnline, shouldRefreshOnReconnect } from '../countries/offlineUtils';
 import { loadFavourites, toggleFavourite } from '../favourites/favouritesSlice';
 import type { RestCountry } from '../../services/api/restCountries';
 import { BrandHeader, DestinationImage, ScreenIntro, SkeletonBlock } from '../../shared/components/ExpeditionUI';
@@ -123,18 +124,46 @@ export function HomeScreen({ navigation }: TabProps<'Explore'>) {
   const { openAssistant } = useTerraMindAssistant();
 
   useEffect(() => {
-    void dispatch(loadCachedCountries());
-    void dispatch(loadFavourites());
-    void dispatch(refreshCountries());
-    void Network.getNetworkStateAsync()
-      .then(state => setOffline(!state.isConnected))
-      .catch(() => setOffline(true));
-    const subscription = Network.addNetworkStateListener(event => {
-      const isOffline = !event.isConnected;
-      setOffline(isOffline);
-      if (!isOffline) void dispatch(refreshCountries());
+    let active = true;
+    let cacheLoaded = false;
+    let online: boolean | null = null;
+    let initialRefreshStarted = false;
+    const refreshWhenReady = () => {
+      if (!active || !cacheLoaded || online !== true || initialRefreshStarted) return;
+      initialRefreshStarted = true;
+      void dispatch(refreshCountries());
+    };
+
+    void dispatch(loadCachedCountries()).finally(() => {
+      cacheLoaded = true;
+      refreshWhenReady();
     });
-    return () => subscription.remove();
+    void dispatch(loadFavourites());
+    void Network.getNetworkStateAsync()
+      .then(state => {
+        if (!active) return;
+        online = isNetworkOnline(state.isConnected, state.isInternetReachable);
+        setOffline(!online);
+        refreshWhenReady();
+      })
+      .catch(() => {
+        if (active && online === null) {
+          online = false;
+          setOffline(true);
+        }
+      });
+    const subscription = Network.addNetworkStateListener(event => {
+      const nextOnline = isNetworkOnline(event.isConnected, event.isInternetReachable);
+      if (!active) return;
+      if (shouldRefreshOnReconnect(online, nextOnline)) initialRefreshStarted = false;
+      online = nextOnline;
+      setOffline(!nextOnline);
+      refreshWhenReady();
+    });
+    return () => {
+      active = false;
+      subscription.remove();
+    };
   }, [dispatch]);
 
   useEffect(() => {
@@ -174,11 +203,6 @@ export function HomeScreen({ navigation }: TabProps<'Explore'>) {
       contentContainerStyle={{ width: '100%', maxWidth: layout.contentMaxWidth, alignSelf: 'center', padding: layout.gutter, gap: spacing[24], paddingBottom: 118 }}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void dispatch(refreshCountries())} tintColor={colors.accent} />}
     >
-      {offline ? (
-        <View style={{ borderRadius: 12, backgroundColor: colors.offline, padding: spacing[12] }}>
-          <Text style={{ color: colors.onAccent, fontWeight: '700' }}>Offline mode · cached data is available</Text>
-        </View>
-      ) : null}
       <BrandHeader />
       {offline ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: radii.pill, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.offline, paddingHorizontal: 12, paddingVertical: 8 }}>

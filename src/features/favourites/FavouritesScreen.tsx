@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, Text, TextInput, View, useWindowDimensions } from 'react-native';
-import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import type { RootStackParamList } from '../../navigation/types';
+import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
+import type { NativeStackNavigationProp, NativeStackScreenProps } from '@react-navigation/native-stack';
+import type { AppTabParamList, RootStackParamList } from '../../navigation/types';
 import { useAppDispatch, useAppSelector } from '../../app/hooks';
 import { loadFavourites } from './favouritesSlice';
 import { CountryCard } from '../discovery/DiscoveryScreens';
@@ -9,9 +10,13 @@ import { BrandHeader, ScreenIntro } from '../../shared/components/ExpeditionUI';
 import { useTheme } from '../../theme/ThemeProvider';
 import { getLayout } from '../../theme/tokens';
 
-type Props = NativeStackScreenProps<RootStackParamList, 'Favourites'>;
+type StackProps = NativeStackScreenProps<RootStackParamList, 'Favourites'>;
+type ContentProps = {
+  navigation: NativeStackNavigationProp<RootStackParamList, 'Favourites'>;
+  showBack: boolean;
+};
 
-export function FavouritesScreen({ navigation }: Props) {
+function FavouritesContent({ navigation, showBack }: ContentProps) {
   const dispatch = useAppDispatch();
   const { items, loading, syncError } = useAppSelector(state => state.favourites);
   const { colors, spacing, radii, typography } = useTheme();
@@ -24,7 +29,7 @@ export function FavouritesScreen({ navigation }: Props) {
 
   return (
     <View style={{ flex: 1, width: '100%', maxWidth: layout.contentMaxWidth, alignSelf: 'center', backgroundColor: colors.background, padding: layout.gutter, gap: spacing[20] }}>
-      <BrandHeader compact showBack showFavourites={false} />
+      <BrandHeader compact showBack={showBack} showFavourites={false} />
       <ScreenIntro eyebrow="Your personal atlas" title="Field journal" description={`${items.length} saved ${items.length === 1 ? 'destination' : 'destinations'} · available offline`} />
       {syncError ? <Text accessibilityRole="alert" style={{ color: colors.offline, fontSize: 12 }}>{syncError}</Text> : null}
       <TextInput
@@ -67,4 +72,16 @@ export function FavouritesScreen({ navigation }: Props) {
       {loading && items.length === 0 ? <ActivityIndicator accessibilityLabel="Loading saved destinations" color={colors.accent} /> : null}
     </View>
   );
+}
+
+export function FavouritesScreen({ navigation }: StackProps) {
+  return <FavouritesContent navigation={navigation} showBack />;
+}
+
+export function FavouritesTabScreen({
+  navigation,
+}: BottomTabScreenProps<AppTabParamList, 'Favourites'>) {
+  const parentNavigation = navigation.getParent<NativeStackNavigationProp<RootStackParamList, 'Favourites'>>();
+  if (!parentNavigation) throw new Error('The Favourites tab requires the authenticated root navigator.');
+  return <FavouritesContent navigation={parentNavigation} showBack={false} />;
 }

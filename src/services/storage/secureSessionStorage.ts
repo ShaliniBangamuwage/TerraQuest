@@ -2,24 +2,34 @@ import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 
 const SESSION_KEY = 'terraquest.auth.session';
+export type SessionProvider = 'backend' | 'dummyjson';
+
+function sessionKey(provider: SessionProvider = 'backend'): string {
+  return provider === 'dummyjson' ? `${SESSION_KEY}.dummyjson` : SESSION_KEY;
+}
 
 export type SessionCredentials = {
   accessToken: string;
   refreshToken: string;
 };
 
-export async function storeSessionCredentials(credentials: SessionCredentials): Promise<void> {
+export async function storeSessionCredentials(
+  credentials: SessionCredentials,
+  provider: SessionProvider = 'backend',
+): Promise<void> {
   if (Platform.OS === 'web') {
     return;
   }
-  await SecureStore.setItemAsync(SESSION_KEY, JSON.stringify(credentials));
+  await SecureStore.setItemAsync(sessionKey(provider), JSON.stringify(credentials));
 }
 
-export async function readSessionCredentials(): Promise<SessionCredentials | null> {
+export async function readSessionCredentials(
+  provider: SessionProvider = 'backend',
+): Promise<SessionCredentials | null> {
   const serialized =
     Platform.OS === 'web'
       ? null
-      : await SecureStore.getItemAsync(SESSION_KEY);
+      : await SecureStore.getItemAsync(sessionKey(provider));
   if (serialized === null) {
     return null;
   }
@@ -39,9 +49,9 @@ export async function readSessionCredentials(): Promise<SessionCredentials | nul
   return { accessToken: value.accessToken, refreshToken: value.refreshToken };
 }
 
-export async function clearSessionCredentials(): Promise<void> {
+export async function clearSessionCredentials(provider: SessionProvider = 'backend'): Promise<void> {
   if (Platform.OS === 'web') {
     return;
   }
-  await SecureStore.deleteItemAsync(SESSION_KEY);
+  await SecureStore.deleteItemAsync(sessionKey(provider));
 }

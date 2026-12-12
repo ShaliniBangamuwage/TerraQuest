@@ -11,6 +11,7 @@ import { useTheme } from '../../theme/ThemeProvider';
 import { BrandHeader, PixabayPhotoImage, ScreenIntro } from '../../shared/components/ExpeditionUI';
 import { validateLogin, validateRegistration } from './authValidation';
 import { getLayout } from '../../theme/tokens';
+import { authProviderMode } from '../../services/api/authProviderMode';
 
 function AuthStory({ heading, caption }: { heading: string; caption: string }) {
   const { colors, spacing, radii, typography } = useTheme();
@@ -134,6 +135,7 @@ export function LoginScreen({ navigation }: NativeStackScreenProps<AuthStackPara
   const isDesktop = getLayout(width).isDesktop;
   const dispatch = useAppDispatch();
   const { loading, error } = useAppSelector(state => state.auth);
+  const usesDummyJson = authProviderMode === 'dummyjson';
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [visible, setVisible] = useState(false);
@@ -153,7 +155,21 @@ export function LoginScreen({ navigation }: NativeStackScreenProps<AuthStackPara
       <View style={{ width: '100%', maxWidth: 480, alignSelf: 'center', gap: spacing[20] }}>
         <BrandHeader />
         <ScreenIntro eyebrow="Your expedition continues" title="Welcome back." description="Sign in to pick up where you left off." />
-        <Field label="Email address" value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" textContentType="username" error={errors.username} onSubmitEditing={submit} />
+        <Field
+          label={usesDummyJson ? 'DummyJSON username' : 'Email address'}
+          value={email}
+          onChangeText={setEmail}
+          autoCapitalize="none"
+          keyboardType={usesDummyJson ? 'default' : 'email-address'}
+          textContentType="username"
+          error={errors.username}
+          onSubmitEditing={submit}
+        />
+        {usesDummyJson ? (
+          <Text style={{ color: colors.secondary, fontSize: 12, lineHeight: 18 }}>
+            Assignment mode uses existing DummyJSON accounts. Simulated registrations do not create persistent users.
+          </Text>
+        ) : null}
         <Field
           label="Password"
           value={password}
@@ -194,6 +210,8 @@ export function RegisterScreen({ navigation }: NativeStackScreenProps<AuthStackP
   const [confirm, setConfirm] = useState('');
   const [visible, setVisible] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [registrationNotice, setRegistrationNotice] = useState<string | null>(null);
+  const usesDummyJson = authProviderMode === 'dummyjson';
 
   async function submit() {
     const next = validateRegistration({ firstName, lastName, email, password, confirm });
@@ -205,7 +223,13 @@ export function RegisterScreen({ navigation }: NativeStackScreenProps<AuthStackP
         password,
         confirmPassword: confirm,
       }));
-      if (register.fulfilled.match(result)) navigation.navigate('Login');
+      if (register.fulfilled.match(result)) {
+        if (usesDummyJson) {
+          setRegistrationNotice('DummyJSON accepted a simulated registration. It does not create a persistent account; sign in with an existing DummyJSON username instead.');
+        } else {
+          navigation.navigate('Login');
+        }
+      }
     }
   }
 
@@ -217,6 +241,11 @@ export function RegisterScreen({ navigation }: NativeStackScreenProps<AuthStackP
       <View style={{ width: '100%', maxWidth: 480, alignSelf: 'center', gap: spacing[16] }}>
         <BrandHeader />
         <ScreenIntro eyebrow="Create your field journal" title="Join the expedition." />
+        {usesDummyJson ? (
+          <Text style={{ color: colors.secondary, fontSize: 12, lineHeight: 18 }}>
+            This mode sends a simulated registration to DummyJSON&apos;s POST /users/add endpoint. It does not create a persistent account.
+          </Text>
+        ) : null}
         <Text style={{ color: colors.secondary, fontSize: 12, lineHeight: 18 }}>
           Create a persistent TerraQuest account. Use 10+ characters with uppercase, lowercase, a number, and a symbol.
         </Text>
@@ -234,6 +263,7 @@ export function RegisterScreen({ navigation }: NativeStackScreenProps<AuthStackP
         />
         <Field label="Confirm password" value={confirm} onChangeText={setConfirm} secureTextEntry={!visible} textContentType="newPassword" onSubmitEditing={() => void submit()} error={errors.confirm} />
         {error ? <Text accessibilityRole="alert" style={{ color: colors.error }}>{error}</Text> : null}
+        {registrationNotice ? <Text accessibilityRole="status" style={{ color: colors.offline, lineHeight: 19 }}>{registrationNotice}</Text> : null}
         <AppButton label={loading ? 'Creating account…' : 'Create account'} onPress={() => void submit()} disabled={loading} />
         <Pressable accessibilityRole="button" onPress={() => navigation.navigate('Login')} style={{ alignItems: 'center', padding: spacing[12] }}>
           <Text style={{ color: colors.secondary }}>Already have an account? <Text style={{ color: colors.accent, fontWeight: '700' }}>Sign in</Text></Text>

@@ -35,6 +35,7 @@ export const refreshCountries = createAsyncThunk(
   async (_, { rejectWithValue }) => {
     try {
       const countries = await fetchCountries();
+      if (countries.length === 0) throw new Error('Country service returned an empty catalogue.');
       const now = new Date().toISOString();
       await writeCachedCountries(
         countries.map(country => ({ code: country.cca3, payload: country, updated_at: now })),
@@ -65,6 +66,7 @@ const countriesSlice = createSlice({
   extraReducers: builder => {
     builder
       .addCase(loadCachedCountries.fulfilled, (state, action) => {
+        if (state.items.length > 0) return;
         state.items = action.payload.countries;
         state.lastSyncedAt = action.payload.lastSyncedAt;
         if (action.payload.countries.length > 0) state.status = 'succeeded';

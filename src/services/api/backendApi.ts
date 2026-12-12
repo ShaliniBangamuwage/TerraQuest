@@ -5,6 +5,7 @@ import {
   readSessionCredentials,
   storeSessionCredentials,
 } from '../storage/secureSessionStorage';
+import { authProviderMode } from './authProviderMode';
 
 export type ApiUser = {
   id: string;
@@ -197,16 +198,19 @@ export async function authenticatedRequest(
   init: RequestInit = {},
   retryAfterRefresh = true,
 ): Promise<Response> {
-  const credentials = Platform.OS === 'web' ? null : await readSessionCredentials();
+  const usesBackendSession = authProviderMode === 'backend';
+  const credentials = Platform.OS === 'web' || !usesBackendSession
+    ? null
+    : await readSessionCredentials();
   const headers = new Headers(init.headers);
   headers.set('X-Client-Platform', Platform.OS === 'web' ? 'web' : 'native');
   if (credentials?.accessToken) headers.set('Authorization', `Bearer ${credentials.accessToken}`);
   const response = await fetch(`${API_BASE_URL}${path}`, {
     ...init,
     headers,
-    credentials: 'include',
+    credentials: usesBackendSession ? 'include' : 'omit',
   });
-  if (response.status !== 401 || !retryAfterRefresh) return response;
+  if (response.status !== 401 || !retryAfterRefresh || authProviderMode === 'dummyjson') return response;
   const refreshed = await refreshSession();
   if (!refreshed) {
     await invalidateSession();

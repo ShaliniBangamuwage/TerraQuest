@@ -1,31 +1,26 @@
 import { createAsyncThunk, createSlice, type PayloadAction } from '@reduxjs/toolkit';
-import {
-  loginWithBackend,
-  logoutFromBackend,
-  registerWithBackend,
-  restoreBackendSession,
-  type ApiUser,
-} from '../../services/api/backendApi';
+import type { ApiUser } from '../../services/api/backendApi';
+import { authProvider } from '../../services/api/authProvider';
 
 type AuthUser = ApiUser;
 type AuthState = { user: AuthUser | null; loading: boolean; restoring: boolean; error: string | null };
 
 const initialState: AuthState = { user: null, loading: false, restoring: true, error: null };
 
-export const restoreSession = createAsyncThunk('auth/restoreSession', async () => restoreBackendSession());
+export const restoreSession = createAsyncThunk('auth/restoreSession', async () => authProvider.restoreSession());
 
 export const login = createAsyncThunk(
   'auth/login',
-  async ({ email, password }: { email: string; password: string }) => loginWithBackend(email, password),
+  async ({ email, password }: { email: string; password: string }) => authProvider.login(email, password),
 );
 
 export const register = createAsyncThunk(
   'auth/register',
   async (input: { fullName: string; email: string; password: string; confirmPassword: string }) =>
-    registerWithBackend(input),
+    authProvider.register(input),
 );
 
-export const logout = createAsyncThunk('auth/logout', async () => logoutFromBackend());
+export const logout = createAsyncThunk('auth/logout', async () => authProvider.logout());
 
 const authSlice = createSlice({
   name: 'auth',

@@ -12,7 +12,7 @@ export class FreeProvidersController {
   constructor(private readonly providers: FreeProvidersService) {}
 
   @Get('nearby')
-  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
   nearby(@Query() query: NearbyPlacesQueryDto) {
     return this.providers.nearbyPlaces(query.latitude, query.longitude, query.category);
   }

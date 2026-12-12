@@ -4,6 +4,7 @@ export type AppTabParamList = {
   Explore: undefined;
   TerraReels: undefined;
   Atlas: undefined;
+  Favourites: undefined;
   Profile: undefined;
 };
 
