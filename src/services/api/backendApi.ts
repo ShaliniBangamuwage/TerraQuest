@@ -6,6 +6,7 @@ import {
   storeSessionCredentials,
 } from '../storage/secureSessionStorage';
 import { authProviderMode } from './authProviderMode';
+import { resetGoogleSignInIfSupported } from './googleSignInRuntime';
 
 export type ApiUser = {
   id: string;
@@ -270,8 +271,7 @@ export async function logoutFromBackend(): Promise<boolean> {
   }
   if (Platform.OS === 'android' && await AsyncStorage.getItem(GOOGLE_SIGNIN_MARKER) === 'true') {
     try {
-      const { GoogleSignin } = await import('@react-native-google-signin/google-signin');
-      await GoogleSignin.signOut();
+      await resetGoogleSignInIfSupported();
       await AsyncStorage.removeItem(GOOGLE_SIGNIN_MARKER);
     } catch {
       throw new Error('TerraQuest signed out, but Google sign-in could not be reset on this device.');

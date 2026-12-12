@@ -1,6 +1,11 @@
 import { clearSessionCredentials, readSessionCredentials, storeSessionCredentials } from '../storage/secureSessionStorage';
 
 jest.mock('react-native', () => ({ Platform: { OS: 'android' } }));
+jest.mock('expo-constants', () => ({
+  __esModule: true,
+  default: { executionEnvironment: 'standalone' },
+  ExecutionEnvironment: { StoreClient: 'storeClient' },
+}));
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
 );

@@ -1,18 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, Text, View } from 'react-native';
-import Constants, { ExecutionEnvironment } from 'expo-constants';
 import { useIdTokenAuthRequest } from 'expo-auth-session/providers/google';
 import { FontAwesome } from '@expo/vector-icons';
 import { useAppDispatch, useAppSelector } from '../../app/hooks';
 import { API_BASE_URL } from '../../services/api/backendApi';
 import { authProviderMode } from '../../services/api/authProviderMode';
 import { loginWithGoogle } from './authSlice';
+import { isExpoGoAndroid } from '../../services/api/googleSignInRuntime';
 import { useTheme } from '../../theme/ThemeProvider';
 
 const webClientId = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID?.trim() ?? '';
-const isExpoGoAndroid =
-  Platform.OS === 'android' &&
-  Constants.executionEnvironment === ExecutionEnvironment.StoreClient;
 
 export function GoogleSignInButton() {
   const { colors, radii, spacing, typography } = useTheme();
@@ -23,6 +20,7 @@ export function GoogleSignInButton() {
   const [localError, setLocalError] = useState<string | null>(null);
   const canCheckServer = !!webClientId && authProviderMode === 'backend';
   const checking = canCheckServer && checkingServer;
+  const runningInExpoGo = isExpoGoAndroid();
 
   useEffect(() => {
     if (!canCheckServer) return;
@@ -51,7 +49,7 @@ export function GoogleSignInButton() {
   }, [canCheckServer]);
 
   const configured = !!webClientId && serverEnabled && authProviderMode === 'backend';
-  const disabled = !configured || checking || loading || isExpoGoAndroid;
+  const disabled = !configured || checking || loading || runningInExpoGo;
 
   if (Platform.OS === 'web') {
     return (
@@ -73,6 +71,10 @@ export function GoogleSignInButton() {
   if (Platform.OS !== 'android') return null;
 
   async function signInWithGoogle() {
+    if (isExpoGoAndroid()) {
+      setLocalError('Google sign-in is unavailable in Expo Go. Use email and password instead.');
+      return;
+    }
     if (disabled) return;
     setLocalError(null);
     try {
@@ -135,12 +137,12 @@ export function GoogleSignInButton() {
       {localError ? (
         <Text accessibilityRole="alert" style={{ color: colors.error, fontSize: 13 }}>{localError}</Text>
       ) : null}
-      {isExpoGoAndroid ? (
+      {runningInExpoGo ? (
         <Text style={{ color: colors.secondary, fontSize: 12, lineHeight: 18 }}>
           Google sign-in needs an Android development build; it is not available in Expo Go.
         </Text>
       ) : null}
-      {!configured && !isExpoGoAndroid ? (
+      {!configured && !runningInExpoGo ? (
         <Text style={{ color: colors.secondary, fontSize: 12, lineHeight: 18 }}>
           Google sign-in is unavailable until its client and backend are configured.
         </Text>

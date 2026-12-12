@@ -8,6 +8,11 @@ import {
 } from './backendApi';
 
 jest.mock('react-native', () => ({ Platform: { OS: 'web' } }));
+jest.mock('expo-constants', () => ({
+  __esModule: true,
+  default: { executionEnvironment: 'standalone' },
+  ExecutionEnvironment: { StoreClient: 'storeClient' },
+}));
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
 );
