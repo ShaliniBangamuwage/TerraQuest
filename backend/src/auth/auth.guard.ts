@@ -54,7 +54,7 @@ export class AuthGuard implements CanActivate {
       }
       user = await this.prisma.user.findUnique({
         where: { id: claims.sub },
-        select: { id: true, email: true, fullName: true },
+        select: { id: true, email: true, fullName: true, avatarUrl: true },
       });
     } catch (error) {
       const code = getTransientPrismaCode(error);

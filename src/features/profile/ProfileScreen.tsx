@@ -423,12 +423,21 @@ export function ProfileScreen({ navigation }: ProfileProps) {
         </View>
       </View>
       <ScreenIntro eyebrow="Expedition settings" title="Your profile" description="Personalize how TerraQuest travels with you." />
-      <View style={{ borderRadius: radii[20], backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, padding: spacing[20], gap: 6 }}>
-        <Text style={{ color: colors.accent, fontFamily: typography.mono, fontSize: 11 }}>TERRAQUEST MEMBER</Text>
-        <Text style={{ color: colors.text, fontFamily: typography.heading, fontSize: 24 }}>
-          {auth.user?.fullName ?? 'Explorer'}
-        </Text>
-        <Text style={{ color: colors.secondary }}>{auth.user?.email ?? 'Signed-in traveller'}</Text>
+      <View style={{ borderRadius: radii[20], backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, padding: spacing[20], gap: spacing[12], flexDirection: 'row', alignItems: 'center' }}>
+        {auth.user?.avatarUrl ? (
+          <Image
+            source={{ uri: auth.user.avatarUrl }}
+            accessibilityLabel={`${auth.user.fullName}'s profile photo`}
+            style={{ width: 60, height: 60, borderRadius: 30, backgroundColor: colors.elevated }}
+          />
+        ) : null}
+        <View style={{ flex: 1, gap: 6 }}>
+          <Text style={{ color: colors.accent, fontFamily: typography.mono, fontSize: 11 }}>TERRAQUEST MEMBER</Text>
+          <Text style={{ color: colors.text, fontFamily: typography.heading, fontSize: 24 }}>
+            {auth.user?.fullName ?? 'Explorer'}
+          </Text>
+          <Text style={{ color: colors.secondary }}>{auth.user?.email ?? 'Signed-in traveller'}</Text>
+        </View>
       </View>
       <View style={{ gap: spacing[12] }}>
         <Text style={{ color: colors.text, fontFamily: typography.heading, fontSize: 20 }}>Local backup</Text>

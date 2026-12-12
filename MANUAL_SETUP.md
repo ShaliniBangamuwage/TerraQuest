@@ -1,6 +1,6 @@
 # TerraQuest Manual Setup
 
-No Google Cloud account, OAuth credentials, billing account, or payment card is required.
+Google authentication is optional. It requires a Google OAuth client but does not require billing activation or a payment card. TerraQuest does not use Google Maps, Places, Calendar, Drive, or Gmail.
 
 ## Requirements
 
@@ -8,6 +8,7 @@ No Google Cloud account, OAuth credentials, billing account, or payment card is 
 - Docker Desktop for the local PostgreSQL backend.
 - Expo Go on the Android phone.
 - Computer and phone connected to the same Wi-Fi for LAN mode.
+- A custom Android development build (not Expo Go) if you want to test native Google sign-in.
 
 ## Start the backend
 
@@ -57,6 +58,46 @@ npm start -- --go --lan
 
 Scan the terminal QR code using Expo Go. If LAN discovery is blocked, use `npm start -- --go --tunnel`. Restart Expo after changing `.env`.
 
+## Optional Google sign-in
+
+Google sign-in is disabled until both the frontend and backend are configured. Email/password and DummyJSON authentication continue to work without Google credentials. Google sign-in creates a TerraQuest account the first time a verified Google identity is used. It does not silently connect a Google identity to an existing password account; the owner must use the existing account instead.
+
+1. In [Google Cloud Console](https://console.cloud.google.com/), create or select a project and configure the OAuth consent screen. Add the `openid`, `email`, and `profile` scopes. While the consent screen is in testing mode, add your Google account as a test user.
+2. Create an OAuth client ID of type **Web application**. Add the Expo web origin `http://localhost:8081` and this authorized redirect URI:
+
+   ```text
+   http://localhost:8081/auth/callback
+   ```
+
+   If Expo Web uses a different host or port, register that exact origin and redirect URI and set `EXPO_PUBLIC_GOOGLE_REDIRECT_URI` to the registered URI.
+3. Add the Web client ID to the root `.env` and backend `backend\.env`:
+
+   ```dotenv
+   # Root .env
+   EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID=<web-client-id>
+
+   # backend\.env
+   GOOGLE_CLIENT_IDS=<web-client-id>
+   ```
+
+   The backend accepts only configured client IDs, verifies Google ID-token signatures, audience, issuer and expiry, and requires Google's verified-email claim. Do not put a client secret or other private credentials in the Expo app.
+4. Restart the backend and Expo. The button remains disabled unless the frontend client ID is present and `GET /api/auth/google/config` confirms that the same ID is allowed by the backend.
+5. To test Google sign-in on Android, create an **Android** OAuth client in the same Google Cloud project for package name `com.terraquest.app` and the SHA-1 fingerprint of the development build's signing certificate. A local debug fingerprint can be read with:
+
+   ```powershell
+   keytool -keystore "$env:USERPROFILE\.android\debug.keystore" -list -v -alias androiddebugkey -storepass android -keypass android
+   ```
+
+   Build and run the native app from the repository root:
+
+   ```powershell
+   npx expo run:android
+   ```
+
+   The Google account picker is provided by the native Android sign-in SDK, which is not included in Expo Go. Continue using Expo Go for the existing email/password flow. The Android OAuth client and Web client must belong to the same Google Cloud project.
+
+The backend stores the Google subject as a unique identity, keeps the Google profile photo URL with the TerraQuest account, and issues the same TerraQuest refresh-token session used by password sign-in. Logout revokes the TerraQuest session and clears the native Google account selection. Only authentication identity scopes are requested; no Google data APIs are enabled.
+
 ## Optional DummyJSON assignment authentication
 
 To demonstrate the public DummyJSON login endpoint, change the root `.env` setting to:
@@ -78,7 +119,7 @@ Optional server-side keys:
 - `GROQ_API_KEY`: live TerraMind responses; offline fallback remains available.
 - `FREESOUND_API_KEY`: optional CC0 reel soundtrack search; original video audio continues without it.
 
-Set optional keys only in `backend\.env`, never in a client `EXPO_PUBLIC_*` variable. No Google APIs are used. Google Maps may be opened as an external navigation link without an API key.
+Set private provider keys only in `backend\.env`, never in a client `EXPO_PUBLIC_*` variable. Google Maps may be opened as an external navigation link without an API key.
 
 ## Manual submission checks
 

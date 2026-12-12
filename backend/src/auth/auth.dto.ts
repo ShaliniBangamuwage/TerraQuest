@@ -39,3 +39,10 @@ export class RefreshDto {
   @MaxLength(4096)
   refreshToken?: string;
 }
+
+export class GoogleLoginDto {
+  @IsString()
+  @MinLength(100)
+  @MaxLength(16384)
+  idToken!: string;
+}

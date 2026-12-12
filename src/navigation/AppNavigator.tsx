@@ -68,17 +68,10 @@ const tabLabels: Record<keyof AppTabParamList, string> = {
 
 function AuthNavigator() {
   const { colors } = useTheme();
-  const insets = useSafeAreaInsets();
   return (
     <AuthStack.Navigator screenOptions={{
       headerShown: false,
-      contentStyle: {
-        backgroundColor: colors.background,
-        paddingTop: insets.top,
-        paddingRight: insets.right,
-        paddingBottom: insets.bottom,
-        paddingLeft: insets.left,
-      },
+      contentStyle: { backgroundColor: colors.background },
     }}>
       <AuthStack.Screen name="Welcome" component={WelcomeScreen} />
       <AuthStack.Screen name="Onboarding" component={OnboardingScreen} />

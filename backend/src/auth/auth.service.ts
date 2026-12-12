@@ -1,6 +1,7 @@
 import {
   ConflictException,
   Injectable,
+  ServiceUnavailableException,
   UnauthorizedException,
   UnprocessableEntityException,
 } from '@nestjs/common';
@@ -12,6 +13,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import type { LoginDto, RegisterDto } from './auth.dto';
 import type { AccessTokenClaims, AuthenticatedUser } from './auth.types';
+import { GoogleIdentityVerifier } from './google-identity-verifier';
 
 type TokenPair = {
   accessToken: string;
@@ -31,6 +33,7 @@ export class AuthService {
     private readonly prisma: PrismaService,
     private readonly jwt: JwtService,
     private readonly config: ConfigService,
+    private readonly googleIdentityVerifier: GoogleIdentityVerifier,
   ) {}
 
   async register(dto: RegisterDto): Promise<{ id: string; email: string; fullName: string }> {
@@ -66,9 +69,91 @@ export class AuthService {
     }
     return this.issueSession(
       user.id,
-      { id: user.id, email: user.email, fullName: user.fullName },
+      { id: user.id, email: user.email, fullName: user.fullName, avatarUrl: user.avatarUrl },
       userAgent,
     );
+  }
+
+  isGoogleClientConfigured(clientId?: string): boolean {
+    return !!clientId && this.googleClientIds().includes(clientId);
+  }
+
+  async loginWithGoogle(idToken: string, userAgent?: string): Promise<TokenPair> {
+    const clientIds = this.googleClientIds();
+    if (clientIds.length === 0) {
+      throw new ServiceUnavailableException('Google sign-in is not configured on this server');
+    }
+
+    let payload: Awaited<ReturnType<GoogleIdentityVerifier['verify']>>;
+    try {
+      payload = await this.googleIdentityVerifier.verify(idToken, clientIds);
+    } catch {
+      throw new UnauthorizedException('Google identity token is invalid or expired');
+    }
+    if (!payload?.sub || !payload.email || payload.email_verified !== true) {
+      throw new UnauthorizedException('Google did not provide a verified email address');
+    }
+
+    const email = payload.email.trim().toLowerCase();
+    const existingIdentity = await this.prisma.googleIdentity.findUnique({
+      where: { googleSub: payload.sub },
+      include: { user: true },
+    });
+    if (existingIdentity) {
+      const user = existingIdentity.user;
+      return this.issueSession(
+        user.id,
+        { id: user.id, email: user.email, fullName: user.fullName, avatarUrl: user.avatarUrl },
+        userAgent,
+      );
+    }
+
+    const existingAccount = await this.prisma.user.findUnique({
+      where: { email },
+      select: { id: true },
+    });
+    if (existingAccount) {
+      throw new ConflictException(
+        'An account with this email already exists. Sign in to that account before linking Google.',
+      );
+    }
+
+    const name = payload.name?.trim().slice(0, 120) || email.split('@')[0] || 'TerraQuest traveller';
+    const avatarUrl = this.googleAvatarUrl(payload.picture);
+    const passwordHash = await argon2.hash(randomUUID(), { type: argon2.argon2id });
+    try {
+      const user = await this.prisma.user.create({
+        data: {
+          fullName: name,
+          email,
+          passwordHash,
+          avatarUrl,
+          preferences: { create: { preferences: {} } },
+          googleIdentity: {
+            create: { googleSub: payload.sub, googleEmail: email },
+          },
+        },
+        select: { id: true, email: true, fullName: true, avatarUrl: true },
+      });
+      return this.issueSession(user.id, user, userAgent);
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        const linkedIdentity = await this.prisma.googleIdentity.findUnique({
+          where: { googleSub: payload.sub },
+          include: { user: true },
+        });
+        if (linkedIdentity) {
+          const user = linkedIdentity.user;
+          return this.issueSession(
+            user.id,
+            { id: user.id, email: user.email, fullName: user.fullName, avatarUrl: user.avatarUrl },
+            userAgent,
+          );
+        }
+        throw new ConflictException('An account with this email already exists');
+      }
+      throw error;
+    }
   }
 
 
@@ -97,7 +182,7 @@ export class AuthService {
     }
     const user = await this.prisma.user.findUnique({
       where: { id: claims.sub },
-      select: { id: true, email: true, fullName: true },
+      select: { id: true, email: true, fullName: true, avatarUrl: true },
     });
     if (!user) throw new UnauthorizedException('Account is unavailable');
 
@@ -207,5 +292,28 @@ export class AuthService {
       throw new Error('JWT_REFRESH_TTL_DAYS must be between 1 and 3650');
     }
     return days;
+  }
+
+  private googleClientIds(): string[] {
+    return (this.config.get<string>('GOOGLE_CLIENT_IDS', '') ?? '')
+      .split(',')
+      .map(value => value.trim())
+      .filter(Boolean);
+  }
+
+  private googleAvatarUrl(value?: string): string | null {
+    if (!value) return null;
+    try {
+      const url = new URL(value);
+      if (
+        url.protocol !== 'https:' ||
+        (url.hostname !== 'googleusercontent.com' && !url.hostname.endsWith('.googleusercontent.com'))
+      ) {
+        return null;
+      }
+      return url.toString().slice(0, 2048);
+    } catch {
+      return null;
+    }
   }
 }

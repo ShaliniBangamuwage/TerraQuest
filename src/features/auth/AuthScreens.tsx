@@ -1,6 +1,22 @@
-import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  AccessibilityInfo,
+  Animated,
+  Image,
+  KeyboardAvoidingView,
+  PanResponder,
+  Platform,
+  Pressable,
+  ScrollView,
+  StatusBar,
+  Text,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 import { Feather } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
+import { useIsFocused } from '@react-navigation/native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { AuthStackParamList } from '../../navigation/types';
 import { useAppDispatch, useAppSelector } from '../../app/hooks';
@@ -8,17 +24,29 @@ import { login, register } from './authSlice';
 import { AppButton } from '../../shared/components/AppButton';
 import { Field } from '../../shared/components/Field';
 import { useTheme } from '../../theme/ThemeProvider';
-import { BrandHeader, PixabayPhotoImage, ScreenIntro } from '../../shared/components/ExpeditionUI';
+import { BrandHeader, ScreenIntro } from '../../shared/components/ExpeditionUI';
 import { validateLogin, validateRegistration } from './authValidation';
 import { getLayout } from '../../theme/tokens';
 import { authProviderMode } from '../../services/api/authProviderMode';
+import { GoogleSignInButton } from './GoogleSignInButton';
+
+const welcomeDestinations = [
+  { image: require('../../../assets/welcome-switzerland.jpg'), name: 'Swiss Alps', country: 'Switzerland' },
+  { image: require('../../../assets/welcome-japan.jpg'), name: 'Kyoto at dusk', country: 'Japan' },
+  { image: require('../../../assets/welcome-sri-lanka.jpg'), name: 'Nine Arches Bridge', country: 'Sri Lanka' },
+  { image: require('../../../assets/welcome-italy.jpg'), name: 'Cinque Terre', country: 'Italy' },
+  { image: require('../../../assets/welcome-iceland.jpg'), name: 'Southern Iceland', country: 'Iceland' },
+  { image: require('../../../assets/welcome-peru.jpg'), name: 'Machu Picchu', country: 'Peru' },
+  { image: require('../../../assets/welcome-australia.jpg'), name: 'Sydney Harbour', country: 'Australia' },
+  { image: require('../../../assets/welcome-tanzania.jpg'), name: 'Serengeti', country: 'Tanzania' },
+];
 
 function AuthStory({ heading, caption }: { heading: string; caption: string }) {
   const { colors, spacing, radii, typography } = useTheme();
   return (
     <View style={{ flex: 1, minHeight: 540, maxWidth: 520, borderRadius: radii[28], overflow: 'hidden', backgroundColor: colors.elevated }}>
-      <PixabayPhotoImage query="Italian coast travel landscape" style={{ position: 'absolute', width: '100%', height: '100%' }} />
-      <View style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(7,12,10,0.42)' }} />
+      <Image source={require('../../../assets/welcome-italy.jpg')} resizeMode="cover" style={{ position: 'absolute', width: '100%', height: '100%' }} />
+      <LinearGradient colors={['rgba(7,12,10,0.08)', 'rgba(7,12,10,0.68)']} style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }} />
       <View style={{ flex: 1, justifyContent: 'space-between', padding: spacing[24] }}>
         <View style={{ alignSelf: 'flex-start', borderRadius: radii[8], backgroundColor: 'rgba(7,12,10,0.72)', paddingHorizontal: spacing[12], paddingVertical: spacing[8] }}>
           <Text style={{ color: colors.accent, fontFamily: typography.mono, fontSize: 10, letterSpacing: 1 }}>THE WORLD, OPEN</Text>
@@ -33,36 +61,158 @@ function AuthStory({ heading, caption }: { heading: string; caption: string }) {
   );
 }
 
+function AuthPhotoHeader({
+  image,
+  eyebrow,
+  title,
+}: {
+  image: number;
+  eyebrow: string;
+  title: string;
+}) {
+  const { colors, spacing, typography } = useTheme();
+  const insets = useSafeAreaInsets();
+  return (
+    <View style={{ width: '100%', height: 254, overflow: 'hidden', backgroundColor: colors.elevated }}>
+      <Image source={image} resizeMode="cover" style={{ position: 'absolute', width: '100%', height: '100%' }} />
+      <LinearGradient
+        colors={['rgba(7,12,10,0.44)', 'rgba(7,12,10,0.04)', 'rgba(7,12,10,0.68)']}
+        locations={[0, 0.42, 1]}
+        style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}
+      />
+      <View style={{ flex: 1, justifyContent: 'space-between', paddingTop: insets.top + spacing[12], paddingHorizontal: spacing[24] + Math.max(insets.left, insets.right), paddingBottom: spacing[20] }}>
+        <BrandHeader />
+        <View style={{ gap: spacing[8] }}>
+          <Text style={{ color: '#D4FA75', fontFamily: typography.mono, fontSize: 10, letterSpacing: 1.2 }}>{eyebrow}</Text>
+          <Text style={{ color: '#FFFFFF', fontFamily: typography.heading, fontSize: 30, lineHeight: 36, fontWeight: '800' }}>{title}</Text>
+        </View>
+      </View>
+    </View>
+  );
+}
+
 export function WelcomeScreen({ navigation }: NativeStackScreenProps<AuthStackParamList, 'Welcome'>) {
   const { colors, spacing, typography } = useTheme();
   const { width } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const focused = useIsFocused();
   const titleSize = width < 360 ? 40 : width < 400 ? 44 : 48;
+  const [slideIndex, setSlideIndex] = useState(0);
+  const [previousIndex, setPreviousIndex] = useState(0);
+  const [reducedMotion, setReducedMotion] = useState(false);
+  const [opacity] = useState(() => new Animated.Value(1));
+
+  useEffect(() => {
+    let active = true;
+    void AccessibilityInfo.isReduceMotionEnabled().then(value => {
+      if (active) setReducedMotion(value);
+    });
+    const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', setReducedMotion);
+    return () => {
+      active = false;
+      subscription.remove();
+    };
+  }, []);
+
+  const goToSlide = useCallback((nextIndex: number) => {
+    const next = (nextIndex + welcomeDestinations.length) % welcomeDestinations.length;
+    if (next === slideIndex) return;
+    setPreviousIndex(slideIndex);
+    setSlideIndex(next);
+    opacity.setValue(reducedMotion ? 1 : 0);
+    Animated.timing(opacity, {
+      toValue: 1,
+      duration: reducedMotion ? 0 : 850,
+      useNativeDriver: true,
+    }).start();
+  }, [opacity, reducedMotion, slideIndex]);
+
+  useEffect(() => {
+    if (!focused || reducedMotion) return;
+    const timer = setInterval(() => goToSlide(slideIndex + 1), 6500);
+    return () => clearInterval(timer);
+  }, [focused, goToSlide, reducedMotion, slideIndex]);
+
+  const swipeHandlers = useMemo(() => PanResponder.create({
+    onMoveShouldSetPanResponder: (_event, gesture) =>
+      Math.abs(gesture.dx) > 24 && Math.abs(gesture.dx) > Math.abs(gesture.dy),
+    onPanResponderRelease: (_event, gesture) => {
+      if (gesture.dx < -45) goToSlide(slideIndex + 1);
+      else if (gesture.dx > 45) goToSlide(slideIndex - 1);
+    },
+  }).panHandlers, [goToSlide, slideIndex]);
+  const currentDestination = welcomeDestinations[slideIndex]!;
+  const previousDestination = welcomeDestinations[previousIndex]!;
+
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
-      <PixabayPhotoImage query="mountain expedition travel landscape" style={{ position: 'absolute', top: 0, right: 0, left: 0, height: '66%', opacity: 0.62 }} />
-      <View style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(8,13,11,0.5)' }} />
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, justifyContent: 'flex-end', padding: spacing[24], paddingBottom: spacing[40], gap: spacing[16] }}>
+      <StatusBar barStyle="light-content" />
+      <Image source={previousDestination.image} resizeMode="cover" style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, width: '100%', height: '100%' }} />
+      <Animated.Image source={currentDestination.image} resizeMode="cover" style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, width: '100%', height: '100%', opacity }} />
+      <LinearGradient
+        colors={['rgba(7,12,10,0.28)', 'rgba(7,12,10,0.05)', 'rgba(7,12,10,0.82)']}
+        locations={[0, 0.42, 1]}
+        style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}
+      />
+      <View
+        {...swipeHandlers}
+        style={{
+          flex: 1,
+          justifyContent: 'space-between',
+          paddingTop: insets.top + spacing[12],
+          paddingBottom: Math.max(insets.bottom, spacing[16]),
+          paddingHorizontal: spacing[24] + Math.max(insets.left, insets.right),
+        }}
+      >
         <BrandHeader />
-        <View style={{ minHeight: 180, justifyContent: 'flex-end', gap: spacing[12], marginTop: spacing[40] }}>
-          <Text style={{ color: colors.accent, fontFamily: typography.mono, letterSpacing: 1.4, fontSize: 11 }}>YOUR WORLD, OPEN</Text>
-          <Text style={{ color: '#FFFFFF', fontFamily: typography.heading, fontSize: titleSize, lineHeight: titleSize * 1.12, fontWeight: '900' }}>
-            Discover{'\n'}without limits.
+        <View style={{ maxWidth: 620, alignSelf: 'center', width: '100%', gap: spacing[16] }}>
+          <Text style={{ color: '#D4FA75', fontFamily: typography.mono, letterSpacing: 1.4, fontSize: 11 }}>
+            {currentDestination.name.toUpperCase()}  ·  {currentDestination.country.toUpperCase()}
           </Text>
-          <Text style={{ color: '#E4E8DE', fontFamily: typography.body, fontSize: 16, lineHeight: 24 }}>
-            A living field guide for curious travellers. Explore deeply, plan boldly, and keep your journey close—even offline.
+          <Text style={{ color: '#FFFFFF', fontFamily: typography.heading, fontSize: titleSize, lineHeight: titleSize * 1.08, fontWeight: '900' }}>
+            Beyond the{'\n'}ordinary.
           </Text>
+          <Text style={{ color: '#F1F1E9', fontFamily: typography.body, fontSize: 16, lineHeight: 24 }}>
+            Discover places. Create memories.
+          </Text>
+          <View
+            accessibilityRole="progressbar"
+            accessibilityLabel={`Featured destination ${slideIndex + 1} of ${welcomeDestinations.length}: ${currentDestination.name}, ${currentDestination.country}`}
+            accessibilityValue={{ min: 1, max: welcomeDestinations.length, now: slideIndex + 1 }}
+            style={{ flexDirection: 'row', gap: 8, paddingTop: spacing[8] }}
+          >
+            {welcomeDestinations.map((destination, index) => (
+              <View
+                key={destination.country}
+                accessibilityElementsHidden
+                style={{
+                  width: slideIndex === index ? 26 : 8,
+                  height: 8,
+                  borderRadius: 999,
+                  backgroundColor: slideIndex === index ? '#D4FA75' : 'rgba(255,255,255,0.65)',
+                }}
+              />
+            ))}
+          </View>
+          <AppButton label="Start exploring" onPress={() => navigation.navigate('Onboarding')} style={{ marginTop: spacing[8] }} />
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => navigation.navigate('Login')}
+            style={{ minHeight: 44, alignItems: 'center', justifyContent: 'center' }}
+          >
+            <Text style={{ color: '#F4F5EE', fontFamily: typography.body, fontWeight: '600' }}>
+              Already a traveller? <Text style={{ color: '#D4FA75', fontWeight: '800' }}>Sign in</Text>
+            </Text>
+          </Pressable>
         </View>
-        <AppButton label="Enter TerraQuest  →" onPress={() => navigation.navigate('Onboarding')} />
-        <Pressable accessibilityRole="button" onPress={() => navigation.navigate('Register')} style={{ alignItems: 'center', padding: spacing[12] }}>
-          <Text style={{ color: '#F4F5EE', fontFamily: typography.body, fontWeight: '700' }}>Begin your expedition · Create an account</Text>
-        </Pressable>
-      </ScrollView>
+      </View>
     </View>
   );
 }
 
 export function OnboardingScreen({ navigation }: NativeStackScreenProps<AuthStackParamList, 'Onboarding'>) {
   const { colors, spacing, radii, typography } = useTheme();
+  const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const titleSize = width < 360 ? 28 : width < 400 ? 32 : 36;
   const [step, setStep] = useState(0);
@@ -89,7 +239,13 @@ export function OnboardingScreen({ navigation }: NativeStackScreenProps<AuthStac
   const slide = slides[step]!;
 
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: colors.background }} contentContainerStyle={{ flexGrow: 1, padding: spacing[24], justifyContent: 'space-between' }}>
+    <ScrollView style={{ flex: 1, backgroundColor: colors.background }} contentContainerStyle={{
+      flexGrow: 1,
+      paddingTop: insets.top + spacing[24],
+      paddingBottom: Math.max(insets.bottom, spacing[16]) + spacing[24],
+      paddingHorizontal: spacing[24] + Math.max(insets.left, insets.right),
+      justifyContent: 'space-between',
+    }}>
       <BrandHeader />
       <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', gap: spacing[24] }}>
         <View style={{ width: 112, height: 112, borderRadius: radii.pill, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center' }}>
@@ -132,6 +288,7 @@ export function OnboardingScreen({ navigation }: NativeStackScreenProps<AuthStac
 export function LoginScreen({ navigation }: NativeStackScreenProps<AuthStackParamList, 'Login'>) {
   const { colors, spacing } = useTheme();
   const { width } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const isDesktop = getLayout(width).isDesktop;
   const dispatch = useAppDispatch();
   const { loading, error } = useAppSelector(state => state.auth);
@@ -149,12 +306,32 @@ export function LoginScreen({ navigation }: NativeStackScreenProps<AuthStackPara
 
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-    <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'} contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: spacing[24], backgroundColor: colors.background }}>
-      <PixabayPhotoImage query="travel road landscape mountain expedition" style={{ position: 'absolute', top: 0, right: 0, left: 0, height: 240, opacity: 0.18 }} />
-      <View style={{ width: '100%', maxWidth: isDesktop ? 1120 : 480, alignSelf: 'center', flexDirection: isDesktop ? 'row' : 'column', alignItems: 'center', gap: spacing[32] }}>
-      <View style={{ width: '100%', maxWidth: 480, alignSelf: 'center', gap: spacing[20] }}>
-        <BrandHeader />
-        <ScreenIntro eyebrow="Your expedition continues" title="Welcome back." description="Sign in to pick up where you left off." />
+    <ScrollView
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+      contentContainerStyle={{
+        flexGrow: 1,
+        justifyContent: 'center',
+        paddingTop: isDesktop ? insets.top + spacing[24] : 0,
+        paddingBottom: Math.max(insets.bottom, spacing[16]) + spacing[16],
+        paddingHorizontal: isDesktop ? spacing[24] + Math.max(insets.left, insets.right) : 0,
+        backgroundColor: colors.background,
+      }}
+    >
+      <StatusBar barStyle="light-content" />
+      <View style={{ width: '100%', maxWidth: isDesktop ? 1120 : 480, alignSelf: 'center', flexDirection: isDesktop ? 'row' : 'column', alignItems: 'center', gap: spacing[24] }}>
+      {isDesktop ? <AuthStory heading="Let the map surprise you." caption="Thoughtful country guides, local field notes, and one more reason to take the long way around." /> : (
+        <AuthPhotoHeader
+          image={require('../../../assets/welcome-peru.jpg')}
+          eyebrow="YOUR EXPEDITION CONTINUES"
+          title="Welcome back."
+        />
+      )}
+      <View style={{ width: '100%', maxWidth: 480, alignSelf: 'center', gap: spacing[16], paddingHorizontal: isDesktop ? 0 : spacing[20] + Math.max(insets.left, insets.right), paddingTop: isDesktop ? 0 : spacing[20] }}>
+        {isDesktop ? <BrandHeader /> : null}
+        {isDesktop ? <ScreenIntro eyebrow="Your expedition continues" title="Welcome back." description="Sign in to pick up where you left off." /> : null}
+        <GoogleSignInButton />
+        <Text style={{ color: colors.secondary, fontSize: 12, textAlign: 'center', letterSpacing: 0.5 }}>OR CONTINUE WITH EMAIL</Text>
         <Field
           label={usesDummyJson ? 'DummyJSON username' : 'Email address'}
           value={email}
@@ -190,7 +367,6 @@ export function LoginScreen({ navigation }: NativeStackScreenProps<AuthStackPara
           <Text style={{ color: colors.secondary }}>New to TerraQuest? <Text style={{ color: colors.accent, fontWeight: '700' }}>Create account</Text></Text>
         </Pressable>
       </View>
-      {isDesktop ? <AuthStory heading="Let the map surprise you." caption="Thoughtful country guides, local field notes, and one more reason to take the long way around." /> : null}
       </View>
     </ScrollView>
     </KeyboardAvoidingView>
@@ -200,6 +376,7 @@ export function LoginScreen({ navigation }: NativeStackScreenProps<AuthStackPara
 export function RegisterScreen({ navigation }: NativeStackScreenProps<AuthStackParamList, 'Register'>) {
   const { colors, spacing } = useTheme();
   const { width } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const isDesktop = getLayout(width).isDesktop;
   const dispatch = useAppDispatch();
   const { loading, error } = useAppSelector(state => state.auth);
@@ -235,12 +412,32 @@ export function RegisterScreen({ navigation }: NativeStackScreenProps<AuthStackP
 
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-    <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'} contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: spacing[24], backgroundColor: colors.background }}>
-      <PixabayPhotoImage query="coastal village travel journey landscape" style={{ position: 'absolute', top: 0, right: 0, left: 0, height: 260, opacity: 0.18 }} />
-      <View style={{ width: '100%', maxWidth: isDesktop ? 1120 : 480, alignSelf: 'center', flexDirection: isDesktop ? 'row' : 'column', alignItems: 'center', gap: spacing[32] }}>
-      <View style={{ width: '100%', maxWidth: 480, alignSelf: 'center', gap: spacing[16] }}>
-        <BrandHeader />
-        <ScreenIntro eyebrow="Create your field journal" title="Join the expedition." />
+    <ScrollView
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+      contentContainerStyle={{
+        flexGrow: 1,
+        justifyContent: 'center',
+        paddingTop: isDesktop ? insets.top + spacing[24] : 0,
+        paddingBottom: Math.max(insets.bottom, spacing[16]) + spacing[16],
+        paddingHorizontal: isDesktop ? spacing[24] + Math.max(insets.left, insets.right) : 0,
+        backgroundColor: colors.background,
+      }}
+    >
+      <StatusBar barStyle="light-content" />
+      <View style={{ width: '100%', maxWidth: isDesktop ? 1120 : 480, alignSelf: 'center', flexDirection: isDesktop ? 'row' : 'column', alignItems: 'center', gap: spacing[24] }}>
+      {isDesktop ? <AuthStory heading="A field journal of your own." caption="Keep the places you love, shape a trip around your curiosities, and carry the atlas with you." /> : (
+        <AuthPhotoHeader
+          image={require('../../../assets/welcome-japan.jpg')}
+          eyebrow="CREATE YOUR FIELD JOURNAL"
+          title="Join the expedition."
+        />
+      )}
+      <View style={{ width: '100%', maxWidth: 480, alignSelf: 'center', gap: spacing[16], paddingHorizontal: isDesktop ? 0 : spacing[20] + Math.max(insets.left, insets.right), paddingTop: isDesktop ? 0 : spacing[20] }}>
+        {isDesktop ? <BrandHeader /> : null}
+        {isDesktop ? <ScreenIntro eyebrow="Create your field journal" title="Join the expedition." /> : null}
+        <GoogleSignInButton />
+        <Text style={{ color: colors.secondary, fontSize: 12, textAlign: 'center', letterSpacing: 0.5 }}>OR CREATE AN ACCOUNT WITH EMAIL</Text>
         {usesDummyJson ? (
           <Text style={{ color: colors.secondary, fontSize: 12, lineHeight: 18 }}>
             This mode sends a simulated registration to DummyJSON&apos;s POST /users/add endpoint. It does not create a persistent account.
@@ -269,7 +466,6 @@ export function RegisterScreen({ navigation }: NativeStackScreenProps<AuthStackP
           <Text style={{ color: colors.secondary }}>Already have an account? <Text style={{ color: colors.accent, fontWeight: '700' }}>Sign in</Text></Text>
         </Pressable>
       </View>
-      {isDesktop ? <AuthStory heading="A field journal of your own." caption="Keep the places you love, shape a trip around your curiosities, and carry the atlas with you." /> : null}
       </View>
     </ScrollView>
     </KeyboardAvoidingView>

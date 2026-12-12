@@ -11,6 +11,7 @@ export type ApiUser = {
   id: string;
   email: string;
   fullName: string;
+  avatarUrl?: string | null;
   createdAt?: string;
 };
 
@@ -25,6 +26,7 @@ export const API_BASE_URL = (
 ).replace(/\/$/, '');
 const WEB_SIGNOUT_MARKER = 'terraquest.auth.signed-out';
 const CACHED_USER_KEY = 'terraquest.auth.cached-user.v1';
+const GOOGLE_SIGNIN_MARKER = 'terraquest.auth.google-provider.v1';
 let refreshPromise: Promise<TokenResponse | null> | null = null;
 let sessionExpirationTask: Promise<void> | null = null;
 let sessionExpired = false;
@@ -153,6 +155,31 @@ export async function loginWithBackend(email: string, password: string): Promise
   return result.user;
 }
 
+export async function loginWithGoogleBackend(idToken: string): Promise<ApiUser> {
+  if (authProviderMode !== 'backend') {
+    throw new Error('Google sign-in requires the TerraQuest backend authentication provider.');
+  }
+  const response = await fetch(`${API_BASE_URL}/auth/google`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json', ...platformHeaders() },
+    body: JSON.stringify({ idToken }),
+  });
+  if (!response.ok) throw await responseError(response);
+  const result = await response.json() as TokenResponse;
+  sessionExpired = false;
+  if (Platform.OS !== 'web' && result.accessToken && result.refreshToken) {
+    await storeSessionCredentials({
+      accessToken: result.accessToken,
+      refreshToken: result.refreshToken,
+    });
+  }
+  if (Platform.OS === 'android') await AsyncStorage.setItem(GOOGLE_SIGNIN_MARKER, 'true');
+  await AsyncStorage.removeItem(WEB_SIGNOUT_MARKER);
+  await cacheAuthenticatedUser(result.user);
+  return result.user;
+}
+
 
 async function refreshSession(): Promise<TokenResponse | null> {
   if (!refreshPromise) {
@@ -224,9 +251,8 @@ export async function logoutFromBackend(): Promise<boolean> {
   try {
     const response = await authenticatedRequest('/auth/logout', { method: 'POST', body: '{}' });
     invalidated = response.ok;
-    return invalidated;
   } catch {
-    return false;
+    invalidated = false;
   } finally {
     await clearSessionCredentials();
     await clearCachedAuthenticatedUser();
@@ -235,6 +261,16 @@ export async function logoutFromBackend(): Promise<boolean> {
       else await AsyncStorage.setItem(WEB_SIGNOUT_MARKER, 'true');
     }
   }
+  if (Platform.OS === 'android' && await AsyncStorage.getItem(GOOGLE_SIGNIN_MARKER) === 'true') {
+    try {
+      const { GoogleSignin } = await import('@react-native-google-signin/google-signin');
+      await GoogleSignin.signOut();
+      await AsyncStorage.removeItem(GOOGLE_SIGNIN_MARKER);
+    } catch {
+      throw new Error('TerraQuest signed out, but Google sign-in could not be reset on this device.');
+    }
+  }
+  return invalidated;
 }
 
 export async function authenticatedJson<T>(

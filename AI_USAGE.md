@@ -9,6 +9,8 @@ AI assistance was used to inspect, implement, test, and document parts of TerraQ
 AI assistance contributed to:
 
 - The optional DummyJSON authentication adapter and provider selection, while retaining TerraQuest's existing backend authentication as the default.
+- The cinematic welcome, login, and registration experience, including an offline-bundled destination carousel, safe-area-aware layouts, and licensed photo provenance.
+- Optional Google OpenID sign-in for web and Android development builds, with backend ID-token verification, verified-email checks, duplicate-account rejection, and persistent TerraQuest sessions.
 - Secure token-key separation between authentication providers and protection against sending a previous TerraQuest session with DummyJSON-mode requests.
 - The dedicated Favourites tab, retaining the existing stack destination and header entry point.
 - Offline catalogue cache hydration, reconnect detection, and focused regression tests.
@@ -29,11 +31,13 @@ This is recorded as a student-directed implementation constraint, not as a post-
 - Native DummyJSON access/refresh tokens use Expo SecureStore. The cached profile is non-sensitive; tokens are not stored in AsyncStorage.
 - DummyJSON web sessions are not persisted because the browser provider has no secure token store.
 - DummyJSON credentials are not TerraQuest backend credentials; backend-only features require backend authentication.
-- No Google Cloud APIs, Google OAuth account linking, billing, or payment card are required or claimed. External Google Maps links are navigation links only.
+- Google sign-in is optional and uses Google OAuth identity only; it does not add Maps, Places, Calendar, Drive, or Gmail APIs, automatic account linking, billing, or payment-card requirements. External Google Maps links are navigation links only.
 
 ## Verification record
 
-The current implementation's test/typecheck/lint/Expo results and any failures are recorded in the handoff summary for this submission. These checks do not prove physical-device behavior. The student still needs to capture real Login, Favourites, and offline-mode screenshots, record the short demo, and personally test Android session restoration, GPS permission, offline restart/reconnect, local backup import/export, and media playback.
+Current checks: frontend TypeScript passed; frontend lint completed with seven existing warnings and no errors; frontend tests passed (17 suites, 55 tests); backend TypeScript and build passed; backend tests passed (10 suites, 44 tests); Android Expo export passed. The OAuth credentials are not configured, so actual Google-provider sign-in has not been exercised. Browser screenshot capture was unavailable because no browser executable was installed in this environment. These checks do not prove physical-device behavior.
+
+The repository currently contains genuine Explore, Atlas, and Japan-details screenshots, but not welcome, login, registration, Favourites, or offline-mode captures. The student still needs to capture those on the target device, record the short demo, and personally test Android session restoration, Google sign-in after configuring credentials, GPS permission, offline restart/reconnect, local backup import/export, and media playback.
 
 ## Student review notes to complete
 

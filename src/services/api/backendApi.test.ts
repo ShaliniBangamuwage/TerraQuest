@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   authenticatedRequest,
+  loginWithGoogleBackend,
   onAuthenticatedSessionExpired,
   restoreBackendSession,
 } from './backendApi';
@@ -86,5 +87,27 @@ describe('backend authentication requests', () => {
     expect(responses.map(response => response.status)).toEqual([200, 200]);
     expect(refreshRequests).toBe(1);
     expect(protectedRequests).toBe(4);
+  });
+
+  it('sends Google identity tokens only to the backend and persists its authenticated profile', async () => {
+    const user = { ...cachedUser, avatarUrl: 'https://lh3.googleusercontent.com/photo' };
+    const fetch = jest.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ user }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+
+    await expect(loginWithGoogleBackend('google-id-token')).resolves.toEqual(user);
+
+    expect(fetch).toHaveBeenCalledWith(
+      expect.stringMatching(/\/auth\/google$/),
+      expect.objectContaining({
+        method: 'POST',
+        credentials: 'include',
+        body: JSON.stringify({ idToken: 'google-id-token' }),
+      }),
+    );
+    await expect(AsyncStorage.getItem('terraquest.auth.cached-user.v1')).resolves.toBe(JSON.stringify(user));
   });
 });

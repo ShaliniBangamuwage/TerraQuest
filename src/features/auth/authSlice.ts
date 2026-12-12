@@ -1,5 +1,6 @@
 import { createAsyncThunk, createSlice, type PayloadAction } from '@reduxjs/toolkit';
 import type { ApiUser } from '../../services/api/backendApi';
+import { loginWithGoogleBackend } from '../../services/api/backendApi';
 import { authProvider } from '../../services/api/authProvider';
 
 type AuthUser = ApiUser;
@@ -12,6 +13,11 @@ export const restoreSession = createAsyncThunk('auth/restoreSession', async () =
 export const login = createAsyncThunk(
   'auth/login',
   async ({ email, password }: { email: string; password: string }) => authProvider.login(email, password),
+);
+
+export const loginWithGoogle = createAsyncThunk(
+  'auth/loginWithGoogle',
+  async ({ idToken }: { idToken: string }) => loginWithGoogleBackend(idToken),
 );
 
 export const register = createAsyncThunk(
@@ -50,6 +56,9 @@ const authSlice = createSlice({
       .addCase(login.pending, state => { state.loading = true; state.error = null; })
       .addCase(login.fulfilled, (state, action) => { state.loading = false; state.user = action.payload; })
       .addCase(login.rejected, (state, action) => { state.loading = false; state.error = String(action.payload ?? action.error.message ?? 'Login failed'); })
+      .addCase(loginWithGoogle.pending, state => { state.loading = true; state.error = null; })
+      .addCase(loginWithGoogle.fulfilled, (state, action) => { state.loading = false; state.user = action.payload; })
+      .addCase(loginWithGoogle.rejected, (state, action) => { state.loading = false; state.error = action.error.message ?? 'Google sign-in failed'; })
       .addCase(register.pending, state => { state.loading = true; state.error = null; })
       .addCase(register.fulfilled, state => { state.loading = false; })
       .addCase(register.rejected, (state, action) => { state.loading = false; state.error = String(action.payload ?? action.error.message ?? 'Registration failed'); })

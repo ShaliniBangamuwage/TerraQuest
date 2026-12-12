@@ -7,6 +7,7 @@ import * as argon2 from 'argon2';
 import { createHash } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuthService } from './auth.service';
+import { GoogleIdentityVerifier } from './google-identity-verifier';
 
 describe('AuthService', () => {
   let module: TestingModule;
@@ -16,16 +17,27 @@ describe('AuthService', () => {
       create: jest.fn(),
       findUnique: jest.fn(),
     },
+    googleIdentity: {
+      findUnique: jest.fn(),
+    },
     refreshSession: {
       create: jest.fn(),
       findUnique: jest.fn(),
       updateMany: jest.fn(),
     },
   };
+  const googleIdentityVerifier = { verify: jest.fn() };
   const jwt = { signAsync: jest.fn(), verifyAsync: jest.fn() };
   const config = {
     getOrThrow: jest.fn((key: string) => key),
     get: jest.fn((_key: string, defaultValue: string | number) => defaultValue),
+  };
+  const verifiedGooglePayload = {
+    sub: 'google-subject',
+    email: 'TRAVEL@example.com',
+    email_verified: true,
+    name: 'Terra Explorer',
+    picture: 'https://lh3.googleusercontent.com/profile-photo',
   };
 
   beforeEach(async () => {
@@ -36,6 +48,7 @@ describe('AuthService', () => {
         { provide: PrismaService, useValue: prisma },
         { provide: JwtService, useValue: jwt },
         { provide: ConfigService, useValue: config },
+        { provide: GoogleIdentityVerifier, useValue: googleIdentityVerifier },
       ],
     }).compile();
     service = module.get(AuthService);
@@ -108,6 +121,79 @@ describe('AuthService', () => {
     await expect(service.login({ email: 'unknown@example.com', password: 'incorrect' }))
       .rejects.toBeInstanceOf(UnauthorizedException);
     expect(prisma.refreshSession.create).not.toHaveBeenCalled();
+  });
+
+  it('creates a Google account only from a verified token and issues a TerraQuest session', async () => {
+    config.get.mockImplementation((key: string, defaultValue: string | number) =>
+      key === 'GOOGLE_CLIENT_IDS' ? 'terraquest-web-client' : defaultValue,
+    );
+    googleIdentityVerifier.verify.mockResolvedValue(verifiedGooglePayload);
+    prisma.googleIdentity.findUnique.mockResolvedValue(null);
+    prisma.user.findUnique.mockResolvedValue(null);
+    prisma.user.create.mockImplementation(async ({ data }) => ({
+      id: 'google-user',
+      email: data.email,
+      fullName: data.fullName,
+      avatarUrl: data.avatarUrl,
+    }));
+    prisma.refreshSession.create.mockResolvedValue({});
+    jwt.signAsync.mockResolvedValueOnce('google-access').mockResolvedValueOnce('google-refresh');
+
+    const result = await service.loginWithGoogle('verified-google-id-token', 'google-client');
+
+    expect(service.isGoogleClientConfigured('terraquest-web-client')).toBe(true);
+    expect(googleIdentityVerifier.verify).toHaveBeenCalledWith(
+      'verified-google-id-token',
+      ['terraquest-web-client'],
+    );
+    expect(prisma.user.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        email: 'travel@example.com',
+        fullName: 'Terra Explorer',
+        avatarUrl: 'https://lh3.googleusercontent.com/profile-photo',
+        googleIdentity: { create: { googleSub: 'google-subject', googleEmail: 'travel@example.com' } },
+      }),
+    }));
+    expect(result.user).toMatchObject({
+      id: 'google-user',
+      email: 'travel@example.com',
+      avatarUrl: 'https://lh3.googleusercontent.com/profile-photo',
+    });
+    expect(result.accessToken).toBe('google-access');
+  });
+
+  it('does not silently link a Google identity to an existing password account', async () => {
+    config.get.mockImplementation((key: string, defaultValue: string | number) =>
+      key === 'GOOGLE_CLIENT_IDS' ? 'terraquest-web-client' : defaultValue,
+    );
+    googleIdentityVerifier.verify.mockResolvedValue({
+      ...verifiedGooglePayload,
+      sub: 'new-google-subject',
+      email: 'existing@example.com',
+    });
+    prisma.googleIdentity.findUnique.mockResolvedValue(null);
+    prisma.user.findUnique.mockResolvedValue({ id: 'existing-user' });
+
+    await expect(service.loginWithGoogle('verified-google-id-token'))
+      .rejects.toBeInstanceOf(ConflictException);
+    expect(prisma.user.create).not.toHaveBeenCalled();
+    expect(prisma.refreshSession.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects Google identities with an unverified email', async () => {
+    config.get.mockImplementation((key: string, defaultValue: string | number) =>
+      key === 'GOOGLE_CLIENT_IDS' ? 'terraquest-web-client' : defaultValue,
+    );
+    googleIdentityVerifier.verify.mockResolvedValue({
+      ...verifiedGooglePayload,
+      sub: 'unverified-google-subject',
+      email: 'unverified@example.com',
+      email_verified: false,
+    });
+
+    await expect(service.loginWithGoogle('unverified-google-id-token'))
+      .rejects.toBeInstanceOf(UnauthorizedException);
+    expect(prisma.user.create).not.toHaveBeenCalled();
   });
 
   it('rotates refresh sessions without an interactive transaction', async () => {

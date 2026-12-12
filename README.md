@@ -51,6 +51,8 @@ The default `EXPO_PUBLIC_AUTH_PROVIDER=backend` preserves TerraQuest's existing 
 
 DummyJSON's `POST /users/add` endpoint is simulated: it returns a user-shaped response but does not create an account that can later sign in. Use one of DummyJSON's published demo accounts to demonstrate login. Backend-only features still require the regular backend provider and a configured backend; DummyJSON credentials are not TerraQuest backend credentials.
 
+Google sign-in is optional and appears disabled until an allowed Google Web client ID is configured in both the Expo app and backend. Web uses Google OpenID Connect; Android uses the native Google Sign-In SDK in a development build. Expo Go does not include that native SDK, so Google sign-in is unavailable there. Google identity tokens are verified by the backend before account creation/session issuance. A Google identity is not silently linked to an existing password account; account collisions are rejected. Only the name, verified email and profile photo are requested. See [MANUAL_SETUP.md](./MANUAL_SETUP.md#optional-google-sign-in) for setup.
+
 ### Exact Expo Go commands on Android
 
 1. Install the app and start from the project root:
@@ -86,7 +88,7 @@ npm start -- --go --tunnel
 - The NestJS backend owns authentication, sessions, profile data and server-side TerraMind integration. It proxies REST Countries v5 reads for Expo Web and native builds, keeping the provider API key on the server and avoiding browser CORS failures. Groq credentials are backend-only.
 
 See [docs/architecture.md](./docs/architecture.md), [docs/development-plan.md](./docs/development-plan.md), [docs/design-system.md](./docs/design-system.md), and [docs/assignment-compliance.md](./docs/assignment-compliance.md).
-See [MANUAL_SETUP.md](./MANUAL_SETUP.md) for local database, optional provider, and device setup steps. No Google Cloud account, OAuth credentials, billing account, or payment card is required.
+See [MANUAL_SETUP.md](./MANUAL_SETUP.md) for local database, optional provider, device, and optional Google OAuth setup steps. Google authentication requires OAuth credentials but no billing account or payment card.
 
 ### Project structure and important files
 
@@ -150,7 +152,8 @@ Swagger documents the full current API at `http://localhost:3000/api/docs`. Dumm
 
 ![Japan country details](./docs/screenshots/japan-details.png)
 
-The repository currently has these three real captures. Capture Login, Favourites, and offline-mode screenshots on the target device before submitting; no placeholder or generated screenshot is presented as device evidence.
+The repository currently has these three real captures. Capture Welcome, Login, Registration, Favourites, and offline-mode screenshots on the target device before submitting; no placeholder or generated screenshot is presented as device evidence.
+Welcome-screen photography sources and license details are listed in [image-attributions.md](./docs/image-attributions.md).
 
 ## Expo Go and native capabilities
 
@@ -166,7 +169,7 @@ The frontend API base defaults to `http://localhost:3000/api`; set `EXPO_PUBLIC_
 
 ### Free travel provider integrations
 
-No Google Cloud account, billing card or OAuth credentials are used.
+Google Cloud is only used when optional Google authentication is configured; no Google mapping or travel-data APIs are used.
 
 - Live nearby places use Overpass against OpenStreetMap data and enforce local request limits.
 - Routes use public OSRM routing. Address origins and destinations use Nominatim lookup.
@@ -181,7 +184,7 @@ Provider limits, network outages and attribution requirements are handled with c
 
 No Google Maps or Google-provided map tiles are cached. For a native development build, use **MapLibre Native** only with a provider whose terms permit offline tile storage, for example an explicitly licensed commercial tile provider or a suitable map service. Add provider attribution, tile caching limits and expiry. MapLibre is not part of Expo Go and requires `npx expo prebuild` and a development build. The current country/atlas experience remains functional without native map tiles.
 
-Camera OCR requires a native development build and an OCR SDK; it is not claimed as available in Expo Go. Google Sign-In, Google Calendar, Google Drive, Gmail import and Google Cloud APIs are intentionally not used. See [MANUAL_SETUP.md](./MANUAL_SETUP.md) for the remaining manual setup.
+Camera OCR requires a native development build and an OCR SDK; it is not claimed as available in Expo Go. Google Calendar, Google Drive, Gmail import and Google Maps APIs are not used. See [MANUAL_SETUP.md](./MANUAL_SETUP.md) for optional Google sign-in setup.
 
 Expo Web and native builds load the country catalogue through `GET /api/countries` and profiles through `GET /api/countries/:code`. The backend adapts REST Countries v5 responses to TerraQuest's country model, keeping its API key server-side. Both platforms use the existing country cache for offline access. The public REST Countries demo key returns only a sample record; a personal key is required for the complete catalogue.
 

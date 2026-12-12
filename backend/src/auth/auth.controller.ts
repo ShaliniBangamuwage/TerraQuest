@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   Post,
+  Query,
   Req,
   Res,
   UseGuards,
@@ -13,7 +14,7 @@ import type { Request, Response } from 'express';
 import { AuthGuard, getAuthenticatedUser } from './auth.guard';
 import type { AuthenticatedUser } from './auth.types';
 import { AuthService } from './auth.service';
-import { LoginDto, RefreshDto, RegisterDto } from './auth.dto';
+import { GoogleLoginDto, LoginDto, RefreshDto, RegisterDto } from './auth.dto';
 
 type RequestWithCookies = Request & { cookies?: Record<string, string>; user?: AuthenticatedUser };
 const ACCESS_COOKIE = 'access_token';
@@ -28,6 +29,27 @@ export class AuthController {
   @ApiOperation({ summary: 'Create a persistent TerraQuest account' })
   register(@Body() dto: RegisterDto) {
     return this.auth.register(dto);
+  }
+
+  @Get('google/config')
+  @ApiOperation({ summary: 'Report whether Google sign-in is configured for a client' })
+  googleConfig(@Query('clientId') clientId?: string) {
+    return { enabled: this.auth.isGoogleClientConfigured(clientId) };
+  }
+
+  @Post('google')
+  @ApiOperation({ summary: 'Verify a Google identity token and create a TerraQuest session' })
+  async googleLogin(
+    @Body() dto: GoogleLoginDto,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const userAgent = request.headers['user-agent'];
+    const tokens = await this.auth.loginWithGoogle(
+      dto.idToken,
+      Array.isArray(userAgent) ? userAgent.join(', ') : userAgent,
+    );
+    return this.respondWithSession(tokens, request, response);
   }
 
   @Post('login')
