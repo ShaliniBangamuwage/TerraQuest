@@ -46,15 +46,15 @@ function AuthStory({ heading, caption }: { heading: string; caption: string }) {
   return (
     <View style={{ flex: 1, minHeight: 540, maxWidth: 520, borderRadius: radii[28], overflow: 'hidden', backgroundColor: colors.elevated }}>
       <Image source={require('../../../assets/welcome-italy.jpg')} resizeMode="cover" style={{ position: 'absolute', width: '100%', height: '100%' }} />
-      <LinearGradient colors={['rgba(7,12,10,0.08)', 'rgba(7,12,10,0.68)']} style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }} />
+      <LinearGradient colors={['rgba(7,12,10,0.34)', 'rgba(7,12,10,0.18)', 'rgba(7,12,10,0.88)']} locations={[0, 0.42, 1]} style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }} />
       <View style={{ flex: 1, justifyContent: 'space-between', padding: spacing[24] }}>
         <View style={{ alignSelf: 'flex-start', borderRadius: radii[8], backgroundColor: 'rgba(7,12,10,0.72)', paddingHorizontal: spacing[12], paddingVertical: spacing[8] }}>
           <Text style={{ color: colors.accent, fontFamily: typography.mono, fontSize: 10, letterSpacing: 1 }}>THE WORLD, OPEN</Text>
         </View>
         <View style={{ gap: spacing[12] }}>
           <Text style={{ color: colors.accent, fontFamily: typography.mono, fontSize: 10, letterSpacing: 1 }}>FIELD NOTES  /  ITALY</Text>
-          <Text style={{ color: '#FFFFFF', fontFamily: typography.heading, fontSize: 38, fontWeight: '700', lineHeight: 44 }}>{heading}</Text>
-          <Text style={{ color: '#F1F1E9', fontFamily: typography.body, fontSize: 15, lineHeight: 23 }}>{caption}</Text>
+          <Text style={{ color: '#FFFFFF', fontFamily: typography.heading, fontSize: 38, fontWeight: '700', lineHeight: 44, textShadowColor: 'rgba(0,0,0,0.7)', textShadowOffset: { width: 0, height: 2 }, textShadowRadius: 8 }}>{heading}</Text>
+          <Text style={{ color: '#F1F1E9', fontFamily: typography.body, fontSize: 15, lineHeight: 23, textShadowColor: 'rgba(0,0,0,0.7)', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 5 }}>{caption}</Text>
         </View>
       </View>
     </View>
@@ -70,21 +70,25 @@ function AuthPhotoHeader({
   eyebrow: string;
   title: string;
 }) {
-  const { colors, spacing, typography } = useTheme();
+  const { spacing, radii, typography } = useTheme();
   const insets = useSafeAreaInsets();
   return (
-    <View style={{ width: '100%', height: 254, overflow: 'hidden', backgroundColor: colors.elevated }}>
+    <View style={{ width: '100%', height: 270, overflow: 'hidden', backgroundColor: '#090D0B' }}>
       <Image source={image} resizeMode="cover" style={{ position: 'absolute', width: '100%', height: '100%' }} />
       <LinearGradient
-        colors={['rgba(7,12,10,0.44)', 'rgba(7,12,10,0.04)', 'rgba(7,12,10,0.68)']}
+        colors={['rgba(7,12,10,0.66)', 'rgba(7,12,10,0.2)', 'rgba(7,12,10,0.9)']}
         locations={[0, 0.42, 1]}
         style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}
       />
       <View style={{ flex: 1, justifyContent: 'space-between', paddingTop: insets.top + spacing[12], paddingHorizontal: spacing[24] + Math.max(insets.left, insets.right), paddingBottom: spacing[20] }}>
-        <BrandHeader />
-        <View style={{ gap: spacing[8] }}>
-          <Text style={{ color: '#D4FA75', fontFamily: typography.mono, fontSize: 10, letterSpacing: 1.2 }}>{eyebrow}</Text>
-          <Text style={{ color: '#FFFFFF', fontFamily: typography.heading, fontSize: 30, lineHeight: 36, fontWeight: '800' }}>{title}</Text>
+        <BrandHeader onImage />
+        <View style={{ alignSelf: 'flex-start', gap: spacing[8], maxWidth: '100%' }}>
+          <View style={{ alignSelf: 'flex-start', borderRadius: radii.pill, backgroundColor: 'rgba(7,12,10,0.78)', paddingHorizontal: spacing[12], paddingVertical: spacing[8] }}>
+            <Text style={{ color: '#D4FA75', fontFamily: typography.mono, fontSize: 10, letterSpacing: 1.2 }}>{eyebrow}</Text>
+          </View>
+          <View style={{ alignSelf: 'flex-start', maxWidth: '100%', borderRadius: radii[16], backgroundColor: 'rgba(7,12,10,0.76)', paddingHorizontal: spacing[16], paddingVertical: spacing[12] }}>
+            <Text style={{ color: '#FFFFFF', fontFamily: typography.heading, fontSize: 30, lineHeight: 36, fontWeight: '800', textShadowColor: 'rgba(0,0,0,0.7)', textShadowOffset: { width: 0, height: 2 }, textShadowRadius: 6 }}>{title}</Text>
+          </View>
         </View>
       </View>
     </View>
@@ -150,8 +154,8 @@ export function WelcomeScreen({ navigation }: NativeStackScreenProps<AuthStackPa
       <Image source={previousDestination.image} resizeMode="cover" style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, width: '100%', height: '100%' }} />
       <Animated.Image source={currentDestination.image} resizeMode="cover" style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, width: '100%', height: '100%', opacity }} />
       <LinearGradient
-        colors={['rgba(7,12,10,0.28)', 'rgba(7,12,10,0.05)', 'rgba(7,12,10,0.82)']}
-        locations={[0, 0.42, 1]}
+        colors={['rgba(7,12,10,0.48)', 'rgba(7,12,10,0.16)', 'rgba(7,12,10,0.9)']}
+        locations={[0, 0.4, 1]}
         style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}
       />
       <View
@@ -164,15 +168,17 @@ export function WelcomeScreen({ navigation }: NativeStackScreenProps<AuthStackPa
           paddingHorizontal: spacing[24] + Math.max(insets.left, insets.right),
         }}
       >
-        <BrandHeader />
+        <BrandHeader onImage />
         <View style={{ maxWidth: 620, alignSelf: 'center', width: '100%', gap: spacing[16] }}>
-          <Text style={{ color: '#D4FA75', fontFamily: typography.mono, letterSpacing: 1.4, fontSize: 11 }}>
-            {currentDestination.name.toUpperCase()}  ·  {currentDestination.country.toUpperCase()}
-          </Text>
-          <Text style={{ color: '#FFFFFF', fontFamily: typography.heading, fontSize: titleSize, lineHeight: titleSize * 1.08, fontWeight: '900' }}>
+          <View style={{ alignSelf: 'flex-start', borderRadius: 999, backgroundColor: 'rgba(7,12,10,0.76)', paddingHorizontal: spacing[12], paddingVertical: spacing[8] }}>
+            <Text style={{ color: '#D4FA75', fontFamily: typography.mono, letterSpacing: 1.4, fontSize: 11 }}>
+              {currentDestination.name.toUpperCase()}  ·  {currentDestination.country.toUpperCase()}
+            </Text>
+          </View>
+          <Text style={{ color: '#FFFFFF', fontFamily: typography.heading, fontSize: titleSize, lineHeight: titleSize * 1.08, fontWeight: '900', textShadowColor: 'rgba(0,0,0,0.78)', textShadowOffset: { width: 0, height: 2 }, textShadowRadius: 9 }}>
             Beyond the{'\n'}ordinary.
           </Text>
-          <Text style={{ color: '#F1F1E9', fontFamily: typography.body, fontSize: 16, lineHeight: 24 }}>
+          <Text style={{ color: '#F1F1E9', fontFamily: typography.body, fontSize: 16, lineHeight: 24, textShadowColor: 'rgba(0,0,0,0.78)', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 6 }}>
             Discover places. Create memories.
           </Text>
           <View

@@ -35,16 +35,32 @@ export function BrandHeader({
   compact = false,
   showBack = false,
   showFavourites = true,
+  onImage = false,
 }: {
   compact?: boolean;
   showBack?: boolean;
   showFavourites?: boolean;
+  onImage?: boolean;
 }) {
   const { colors, spacing, radii, typography } = useTheme();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const authenticated = useAppSelector(state => !!state.auth.user);
+  const brandTextColor = onImage ? '#FFFFFF' : colors.text;
+  const brandSecondaryColor = onImage ? '#F1F1E9' : colors.secondary;
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing[12] }}>
+    <View style={{
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing[12],
+      ...(onImage ? {
+        borderRadius: radii[16],
+        borderWidth: 1,
+        borderColor: 'rgba(255,255,255,0.16)',
+        backgroundColor: 'rgba(7,12,10,0.72)',
+        paddingHorizontal: spacing[12],
+        paddingVertical: spacing[8],
+      } : {}),
+    }}>
       {showBack ? (
         <Pressable
           accessibilityRole="button"
@@ -64,11 +80,11 @@ export function BrandHeader({
         />
       </View>
       <View style={{ flex: 1 }}>
-        <Text style={{ color: colors.text, fontFamily: typography.heading, fontSize: compact ? 17 : 20, fontWeight: '900', letterSpacing: 1.1 }}>
-          TERRA<Text style={{ color: colors.accent }}>QUEST</Text>
+        <Text style={{ color: brandTextColor, fontFamily: typography.heading, fontSize: compact ? 17 : 20, fontWeight: '900', letterSpacing: 1.1 }}>
+          TERRA<Text style={{ color: onImage ? '#D4FA75' : colors.accent }}>QUEST</Text>
         </Text>
         {!compact ? (
-          <Text style={{ color: colors.secondary, fontFamily: typography.mono, fontSize: 9, letterSpacing: 1, marginTop: 2 }}>
+          <Text style={{ color: brandSecondaryColor, fontFamily: typography.mono, fontSize: 9, letterSpacing: 1, marginTop: 2 }}>
             EXPLORE  ·  DISCOVER  ·  PLAN  ·  GO
           </Text>
         ) : null}
@@ -78,11 +94,11 @@ export function BrandHeader({
           accessibilityRole="button"
           accessibilityLabel="Open favourites"
           onPress={() => navigation.navigate('Favourites')}
-          style={{ width: 44, height: 44, borderRadius: radii[14], backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' }}
+          style={{ width: 44, height: 44, borderRadius: radii[14], backgroundColor: onImage ? 'rgba(7,12,10,0.72)' : colors.surface, borderWidth: 1, borderColor: onImage ? 'rgba(255,255,255,0.24)' : colors.border, alignItems: 'center', justifyContent: 'center' }}
         >
-          <Feather name="heart" size={19} color={colors.accent} />
+          <Feather name="heart" size={19} color={onImage ? '#D4FA75' : colors.accent} />
         </Pressable>
-      ) : <Feather name="navigation" size={19} color={colors.accent} />}
+      ) : <Feather name="navigation" size={19} color={onImage ? '#D4FA75' : colors.accent} />}
     </View>
   );
 }
