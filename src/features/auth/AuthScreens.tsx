@@ -367,7 +367,9 @@ export function LoginScreen({ navigation }: NativeStackScreenProps<AuthStackPara
             </Pressable>
           }
         />
-        {error ? <Text accessibilityRole="alert" style={{ color: colors.error }}>{error}</Text> : null}
+        {error && error !== 'Signed out locally; the server could not invalidate the session while offline.' ? (
+          <Text accessibilityRole="alert" style={{ color: colors.error }}>{error}</Text>
+        ) : null}
         <AppButton label={loading ? 'Signing in…' : 'Sign in'} onPress={submit} disabled={loading} />
         <Pressable accessibilityRole="button" onPress={() => navigation.navigate('Register')} style={{ alignItems: 'center', padding: spacing[12] }}>
           <Text style={{ color: colors.secondary }}>New to TerraQuest? <Text style={{ color: colors.accent, fontWeight: '700' }}>Create account</Text></Text>
