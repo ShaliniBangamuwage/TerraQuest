@@ -154,18 +154,7 @@ export function GoogleSignInButton() {
   );
 }
 
-function WebGoogleSignInButton({
-  configured,
-  disabled,
-  loading,
-  localError,
-  setLocalError,
-  dispatchGoogleLogin,
-  colors,
-  radii,
-  spacing,
-  typography,
-}: {
+type WebGoogleSignInButtonProps = {
   configured: boolean;
   disabled: boolean;
   loading: boolean;
@@ -176,11 +165,65 @@ function WebGoogleSignInButton({
   radii: ReturnType<typeof useTheme>['radii'];
   spacing: ReturnType<typeof useTheme>['spacing'];
   typography: ReturnType<typeof useTheme>['typography'];
-}) {
+};
+
+function WebGoogleSignInButton(props: WebGoogleSignInButtonProps) {
+  const { configured, ...buttonProps } = props;
+  if (!configured || !webClientId) {
+    return (
+      <View style={{ gap: props.spacing[8] }}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Continue with Google"
+          accessibilityState={{ disabled: true }}
+          disabled
+          style={{
+            minHeight: 52,
+            width: '100%',
+            borderRadius: props.radii[14],
+            borderWidth: 1,
+            borderColor: '#DADCE0',
+            backgroundColor: '#FFFFFF',
+            opacity: 0.6,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: props.spacing[12],
+          }}
+        >
+          <FontAwesome name="google" size={18} color="#4285F4" />
+          <Text style={{ color: '#202124', fontFamily: props.typography.body, fontWeight: '600', fontSize: 15 }}>
+            Continue with Google
+          </Text>
+        </Pressable>
+        <Text style={{ color: props.colors.secondary, fontSize: 12, lineHeight: 18 }}>
+          Google sign-in is unavailable until its client and backend are configured.
+        </Text>
+        {props.localError ? (
+          <Text accessibilityRole="alert" style={{ color: props.colors.error, fontSize: 13 }}>{props.localError}</Text>
+        ) : null}
+      </View>
+    );
+  }
+  return <ConfiguredWebGoogleSignInButton {...buttonProps} clientId={webClientId} />;
+}
+
+function ConfiguredWebGoogleSignInButton({
+  disabled,
+  loading,
+  localError,
+  setLocalError,
+  dispatchGoogleLogin,
+  colors,
+  radii,
+  spacing,
+  typography,
+  clientId,
+}: Omit<WebGoogleSignInButtonProps, 'configured'> & { clientId: string }) {
   const redirectUri = process.env.EXPO_PUBLIC_GOOGLE_REDIRECT_URI?.trim();
   const [request, response, promptAsync] = useIdTokenAuthRequest(
     {
-      ...(webClientId ? { webClientId } : {}),
+      webClientId: clientId,
       ...(redirectUri ? { redirectUri } : {}),
       scopes: ['openid', 'profile', 'email'],
     },
@@ -258,16 +301,9 @@ function WebGoogleSignInButton({
           Continue with Google
         </Text>
       </Pressable>
-      {!configured ? (
-        <Text style={{ color: colors.secondary, fontSize: 12, lineHeight: 18 }}>
-          Google sign-in is unavailable until its client and backend are configured.
-        </Text>
-      ) : null}
-      {configured ? (
-        <Text style={{ color: colors.secondary, fontSize: 12, lineHeight: 18, textAlign: 'center' }}>
-          Google shares your name, email, and profile photo with TerraQuest.
-        </Text>
-      ) : null}
+      <Text style={{ color: colors.secondary, fontSize: 12, lineHeight: 18, textAlign: 'center' }}>
+        Google shares your name, email, and profile photo with TerraQuest.
+      </Text>
       {localError ? (
         <Text accessibilityRole="alert" style={{ color: colors.error, fontSize: 13 }}>{localError}</Text>
       ) : null}

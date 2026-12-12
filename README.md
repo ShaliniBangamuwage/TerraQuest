@@ -43,7 +43,7 @@ npm run start:dev
 
 In the project root, `npm run dev:all` starts the API watcher and Expo Web together. It expects backend dependencies and a configured PostgreSQL database to be ready. Expo Web is served at `http://localhost:8081`; the API health endpoint is `http://localhost:3000/api/health`, and Swagger is at `http://localhost:3000/api/docs`.
 
-For native Expo Go testing, set `EXPO_PUBLIC_API_URL` to `http://<computer-LAN-IP>:3000/api` before starting Expo, then scan its QR code on the same network. Never point a physical device at `localhost`. Use `npm start -- --tunnel` if the device cannot reach the development machine over LAN.
+For local web, `EXPO_PUBLIC_API_URL` defaults to `http://localhost:3000/api`. For native Expo Go, set `EXPO_PUBLIC_NATIVE_API_URL` to `http://<computer-LAN-IP>:3000/api` before starting Expo, then scan its QR code on the same network. Never point a physical device at `localhost`. Use `npm start -- --tunnel` if the device cannot reach the development machine over LAN.
 
 ### Authentication options
 
@@ -69,7 +69,7 @@ npm start -- --go --lan
 (Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -notlike "127.*" }).IPAddress
 ```
 
-Set `.env` to `EXPO_PUBLIC_API_URL=http://<computer-LAN-IP>:3000/api`, then restart Expo. Keep the phone and computer on the same Wi-Fi network, open Expo Go, and scan the QR code shown in the terminal.
+Set `.env` to `EXPO_PUBLIC_NATIVE_API_URL=http://<computer-LAN-IP>:3000/api`, then restart Expo. Keep `EXPO_PUBLIC_API_URL=http://localhost:3000/api` for same-site web cookies. Keep the phone and computer on the same Wi-Fi network, open Expo Go, and scan the QR code shown in the terminal.
 
 If LAN mode cannot reach the phone, use:
 
@@ -107,7 +107,7 @@ docs/screenshots/         Current genuine Explore, Atlas, and Japan-details capt
 
 ### Main API routes
 
-The backend base URL is `EXPO_PUBLIC_API_URL` (defaults to `http://localhost:3000/api`).
+The backend base URL is `EXPO_PUBLIC_API_URL` for web and `EXPO_PUBLIC_NATIVE_API_URL` for native clients (both default to `http://localhost:3000/api`).
 
 | Route | Purpose |
 |---|---|
@@ -165,7 +165,7 @@ Copy `backend/.env.example` to `backend/.env`. Configure `DATABASE_URL`, two dis
 
 The Compose file starts a local PostgreSQL 16 instance. Before running it, set a local-only `POSTGRES_PASSWORD` in the shell and use matching credentials in `DATABASE_URL`. Then run `npm run prisma:generate` and `npm run db:migrate:dev` from `backend/`. For a deployed environment, use `npm run db:migrate` to apply checked-in migrations.
 
-The frontend API base defaults to `http://localhost:3000/api`; set `EXPO_PUBLIC_API_URL` in the root environment for a different host. Web uses credentials-enabled CORS and cookies; add the exact Expo Web origin to `WEB_ORIGINS`. Expo Go on a physical device requires the development computer's LAN address instead of `localhost`.
+The frontend API base defaults to `http://localhost:3000/api`; set `EXPO_PUBLIC_API_URL` for web and `EXPO_PUBLIC_NATIVE_API_URL` for native clients when using a different host. Web uses credentials-enabled CORS and cookies; add the exact Expo Web origin to `WEB_ORIGINS`. Expo Go on a physical device requires the development computer's LAN address instead of `localhost`.
 
 ### Free travel provider integrations
 

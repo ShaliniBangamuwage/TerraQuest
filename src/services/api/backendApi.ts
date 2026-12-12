@@ -21,9 +21,10 @@ type TokenResponse = {
   refreshToken?: string;
 };
 
-export const API_BASE_URL = (
-  process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:3000/api'
-).replace(/\/$/, '');
+const configuredApiUrl = Platform.OS === 'web'
+  ? process.env.EXPO_PUBLIC_API_URL
+  : process.env.EXPO_PUBLIC_NATIVE_API_URL ?? process.env.EXPO_PUBLIC_API_URL;
+export const API_BASE_URL = (configuredApiUrl ?? 'http://localhost:3000/api').replace(/\/$/, '');
 const WEB_SIGNOUT_MARKER = 'terraquest.auth.signed-out';
 const CACHED_USER_KEY = 'terraquest.auth.cached-user.v1';
 const GOOGLE_SIGNIN_MARKER = 'terraquest.auth.google-provider.v1';
@@ -91,6 +92,12 @@ function platformHeaders(): Record<string, string> {
 }
 
 async function responseError(response: Response): Promise<Error> {
+  if (response.status >= 500) {
+    return new ApiResponseError(
+      'TerraQuest account services are temporarily unavailable. Please try again shortly.',
+      response.status,
+    );
+  }
   let message = `Request failed (${response.status})`;
   try {
     const body = await response.json() as { message?: string | string[] };

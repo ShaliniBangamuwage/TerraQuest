@@ -45,9 +45,12 @@ Check `http://localhost:3000/api/health`; API documentation is at `http://localh
 Find the development computer's LAN IPv4 address with `ipconfig`. Put the address in the root `.env` (do not use `localhost` for a physical phone):
 
 ```dotenv
-EXPO_PUBLIC_API_URL=http://<COMPUTER-LAN-IP>:3000/api
+EXPO_PUBLIC_API_URL=http://localhost:3000/api
+EXPO_PUBLIC_NATIVE_API_URL=http://10.254.196.185:3000/api
 EXPO_PUBLIC_AUTH_PROVIDER=backend
 ```
+
+`EXPO_PUBLIC_API_URL` keeps web authentication cookies same-site. Set `EXPO_PUBLIC_NATIVE_API_URL` to the computer's current LAN IP for Expo Go; replace `10.254.196.185` if the address changes.
 
 In a second terminal at the repository root:
 

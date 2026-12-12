@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   authenticatedRequest,
+  loginWithBackend,
   loginWithGoogleBackend,
   onAuthenticatedSessionExpired,
   restoreBackendSession,
@@ -87,6 +88,20 @@ describe('backend authentication requests', () => {
     expect(responses.map(response => response.status)).toEqual([200, 200]);
     expect(refreshRequests).toBe(1);
     expect(protectedRequests).toBe(4);
+  });
+
+  it('uses the single /api prefix and presents 5xx login failures without internal server wording', async () => {
+    const fetch = jest.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ statusCode: 500, message: 'Internal server error' }), {
+        status: 500,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+
+    await expect(loginWithBackend('explorer@example.test', 'wrong-password'))
+      .rejects.toThrow('TerraQuest account services are temporarily unavailable. Please try again shortly.');
+
+    expect(String(fetch.mock.calls[0]?.[0])).toMatch(/\/api\/auth\/login$/);
   });
 
   it('sends Google identity tokens only to the backend and persists its authenticated profile', async () => {
