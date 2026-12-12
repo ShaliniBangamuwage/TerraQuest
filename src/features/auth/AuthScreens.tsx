@@ -127,7 +127,7 @@ export function WelcomeScreen({ navigation }: NativeStackScreenProps<AuthStackPa
     Animated.timing(opacity, {
       toValue: 1,
       duration: reducedMotion ? 0 : 850,
-      useNativeDriver: true,
+      useNativeDriver: Platform.OS !== 'web',
     }).start();
   }, [opacity, reducedMotion, slideIndex]);
 

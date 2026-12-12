@@ -28,7 +28,8 @@ import { LiveRadarScreen } from '../features/radar/LiveRadarScreen';
 import { TripPlannerScreen, OfflinePacksScreen } from '../features/travel/TravelScreens';
 import { TravelWalletScreen } from '../features/wallet/TravelWalletScreen';
 import { listDestinationPacks, listSavedPlaces, syncAccountTravelRecords } from '../services/travelStorage';
-import { onAuthenticatedSessionExpired } from '../services/api/backendApi';
+import { isBackendSessionReady, onAuthenticatedSessionExpired } from '../services/api/backendApi';
+import { authProviderMode } from '../services/api/authProviderMode';
 import { DigitalPassportScreen, TranslatorScreen, TravelGuardianScreen } from '../features/tools/SmartToolsScreens';
 import { AtlasBackground } from '../shared/components/ExpeditionUI';
 import type { AppTabParamList, AuthStackParamList, RootStackParamList } from './types';
@@ -267,11 +268,24 @@ export default function AppNavigator() {
     if (!user?.id) return;
     let initialized = false;
     let wasOffline = false;
+    const synchronizeAccount = async (userId: string) => {
+      if (authProviderMode !== 'backend') return;
+      try {
+        if (!isBackendSessionReady()) {
+          const restoredUser = await dispatch(restoreSession()).unwrap();
+          if (restoredUser?.id !== userId || !isBackendSessionReady()) return;
+        }
+        await dispatch(loadFavourites());
+        await syncAccountTravelRecords(userId, true);
+      } catch (error) {
+        if (__DEV__) console.warn('Could not synchronize account travel records:', error);
+      }
+    };
     void Network.getNetworkStateAsync()
       .then(state => {
         wasOffline = state.isConnected !== true;
         initialized = true;
-        if (!wasOffline) void syncAccountTravelRecords(user.id, true);
+        if (!wasOffline) void synchronizeAccount(user.id);
       })
       .catch(error => {
         initialized = true;
@@ -280,8 +294,7 @@ export default function AppNavigator() {
     const subscription = Network.addNetworkStateListener(state => {
       const isOffline = state.isConnected !== true;
       if (initialized && wasOffline && !isOffline) {
-        void dispatch(loadFavourites());
-        void syncAccountTravelRecords(user.id, true);
+        void synchronizeAccount(user.id);
       }
       wasOffline = isOffline;
     });

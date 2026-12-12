@@ -11,6 +11,7 @@ import { applyFavouriteToggle } from './favouritesUtils';
 import { authenticatedJson } from '../../services/api/backendApi';
 import { trackTravelInterest } from '../../services/api/reels';
 import { clearAuthenticatedUser, logout } from '../auth/authSlice';
+import { authProviderMode } from '../../services/api/authProviderMode';
 
 type FavouritesState = { items: RestCountry[]; loading: boolean; error: string | null; syncError: string | null };
 type FavouritesRootState = { favourites: FavouritesState; auth: { user: { id: string } | null } };
@@ -25,6 +26,9 @@ export const loadFavourites = createAsyncThunk('favourites/load', async (_, { ge
     readFavouriteTombstones(userId),
   ]);
   const localItems = entries.map(entry => entry.payload as RestCountry);
+  if (authProviderMode === 'dummyjson') {
+    return { items: localItems, syncError: null };
+  }
   try {
     const remote = await authenticatedJson<RemoteFavourite[]>('/users/me/favourites');
     const remoteCodes = new Set(remote.map(item => item.countryCode));
@@ -85,20 +89,22 @@ export const toggleFavourite = createAsyncThunk(
       if (exists) await writeFavouriteTombstone(ownerId, country.cca3, new Date().toISOString());
       else await writeFavourite(ownerId, { code: country.cca3, payload: country, updated_at: new Date().toISOString() });
       let syncError: string | null = null;
-      try {
-        if (exists) {
-          await authenticatedJson(`/users/me/favourites/${encodeURIComponent(country.cca3)}`, { method: 'DELETE' });
-          await removeFavourite(ownerId, country.cca3);
-        } else {
-          await authenticatedJson('/users/me/favourites', {
-            method: 'POST',
-            body: JSON.stringify({ countryCode: country.cca3, countrySnapshot: country }),
-          });
+      if (authProviderMode === 'backend') {
+        try {
+          if (exists) {
+            await authenticatedJson(`/users/me/favourites/${encodeURIComponent(country.cca3)}`, { method: 'DELETE' });
+            await removeFavourite(ownerId, country.cca3);
+          } else {
+            await authenticatedJson('/users/me/favourites', {
+              method: 'POST',
+              body: JSON.stringify({ countryCode: country.cca3, countrySnapshot: country }),
+            });
+          }
+        } catch (error) {
+          syncError = error instanceof Error ? error.message : 'Saved locally; server sync failed.';
         }
-      } catch (error) {
-        syncError = error instanceof Error ? error.message : 'Saved locally; server sync failed.';
       }
-      if (!exists) {
+      if (!exists && authProviderMode === 'backend') {
         const name = country.name.common;
         try {
           await trackTravelInterest(ownerId, 'FAVOURITE_COUNTRY', {

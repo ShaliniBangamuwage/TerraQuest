@@ -6,6 +6,7 @@ import type { NavigationContainerRef } from '@react-navigation/native';
 import type { RootStackParamList } from '../../navigation/types';
 import { useAppSelector } from '../../app/hooks';
 import { authenticatedJson } from '../../services/api/backendApi';
+import { authProviderMode } from '../../services/api/authProviderMode';
 import { AppButton } from '../../shared/components/AppButton';
 import { BrandHeader, PixabayPhotoImage } from '../../shared/components/ExpeditionUI';
 import { useTheme } from '../../theme/ThemeProvider';
@@ -116,7 +117,7 @@ export function TerraMindScreen({
       })
       .finally(() => { if (active) setLoadedHistoryKey(historyKey); });
 
-    if (userId !== 'guest') {
+    if (userId !== 'guest' && authProviderMode === 'backend') {
       void authenticatedJson<Conversation[]>('/ai/conversations')
         .then(result => { if (active) setConversations(result); })
         .catch(() => {
@@ -142,7 +143,7 @@ export function TerraMindScreen({
     setServiceNotice(null);
     setRetryQuestion(null);
     setMessages(current => [...current, { role: 'user', text: question }]);
-    if (userId !== 'guest') {
+    if (userId !== 'guest' && authProviderMode === 'backend') {
       try {
         const result = await authenticatedJson<ChatResponse>('/ai/chat', {
           method: 'POST',
@@ -175,8 +176,10 @@ export function TerraMindScreen({
         setServiceNotice(`TerraMind is offline; the local guide answered instead (${error instanceof Error ? error.message : 'network error'}).`);
         setRetryQuestion(question);
       }
-    } else {
+    } else if (userId === 'guest') {
       setServiceNotice('Sign in to use online TerraMind. This response is generated locally from cached country data.');
+    } else {
+      setServiceNotice('Online TerraMind requires a TerraQuest account. This response is generated locally from cached country data.');
     }
     const [tripsResult, packsResult, placesResult, expensesResult, contactsResult, locationResult] = await Promise.allSettled([
       listTrips(userId),

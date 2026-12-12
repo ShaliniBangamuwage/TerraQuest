@@ -30,6 +30,8 @@ const CACHED_USER_KEY = 'terraquest.auth.cached-user.v1';
 let refreshPromise: Promise<TokenResponse | null> | null = null;
 let sessionExpirationTask: Promise<void> | null = null;
 let sessionExpired = false;
+let refreshGeneration = 0;
+let backendSessionStatus: 'active' | 'restoring' | 'offline' | 'unauthenticated' | 'expired' = 'restoring';
 const sessionExpirationListeners = new Set<() => void>();
 
 export class ApiResponseError extends Error {
@@ -44,15 +46,25 @@ export function onAuthenticatedSessionExpired(listener: () => void): () => void 
   return () => sessionExpirationListeners.delete(listener);
 }
 
+export function isBackendSessionReady(): boolean {
+  return authProviderMode === 'backend' &&
+    backendSessionStatus === 'active' &&
+    !sessionExpired;
+}
+
 function invalidateSession(): Promise<void> {
+  backendSessionStatus = 'expired';
   if (sessionExpired) return Promise.resolve();
   if (!sessionExpirationTask) {
     sessionExpirationTask = (async () => {
-      await clearSessionCredentials();
-      await clearCachedAuthenticatedUser();
-      if (Platform.OS === 'web') await AsyncStorage.setItem(WEB_SIGNOUT_MARKER, 'true');
-      sessionExpired = true;
-      sessionExpirationListeners.forEach(listener => listener());
+      try {
+        await clearSessionCredentials();
+        await clearCachedAuthenticatedUser();
+        if (Platform.OS === 'web') await AsyncStorage.setItem(WEB_SIGNOUT_MARKER, 'true');
+      } finally {
+        sessionExpired = true;
+        sessionExpirationListeners.forEach(listener => listener());
+      }
     })().finally(() => {
       sessionExpirationTask = null;
     });
@@ -109,7 +121,9 @@ async function responseError(response: Response): Promise<Error> {
 }
 
 async function tokenRequest(path: string, body?: unknown): Promise<TokenResponse | null> {
-  const credentials = Platform.OS === 'web' ? null : await readSessionCredentials();
+  const credentials = Platform.OS !== 'web' && path === '/auth/refresh'
+    ? await readSessionCredentials()
+    : null;
   const response = await fetch(`${API_BASE_URL}${path}`, {
     method: 'POST',
     credentials: 'include',
@@ -119,7 +133,7 @@ async function tokenRequest(path: string, body?: unknown): Promise<TokenResponse
     },
     body: JSON.stringify({
       ...(body && typeof body === 'object' ? body : {}),
-      ...(Platform.OS !== 'web' && credentials?.refreshToken
+      ...(path === '/auth/refresh' && Platform.OS !== 'web' && credentials?.refreshToken
         ? { refreshToken: credentials.refreshToken }
         : {}),
     }),
@@ -127,13 +141,19 @@ async function tokenRequest(path: string, body?: unknown): Promise<TokenResponse
   if (response.status === 401) return null;
   if (!response.ok) throw await responseError(response);
   const result = await response.json() as TokenResponse;
+  if (!isApiUser(result.user)) throw new Error('The server returned an invalid account session.');
   sessionExpired = false;
-  if (Platform.OS !== 'web' && result.accessToken && result.refreshToken) {
+  if (Platform.OS !== 'web') {
+    if (!result.accessToken?.trim() || !result.refreshToken?.trim()) {
+      backendSessionStatus = 'unauthenticated';
+      throw new Error('The server did not issue valid session credentials.');
+    }
     await storeSessionCredentials({
       accessToken: result.accessToken,
       refreshToken: result.refreshToken,
     });
   }
+  backendSessionStatus = 'active';
   return result;
 }
 
@@ -154,6 +174,7 @@ export async function registerWithBackend(input: {
 }
 
 export async function loginWithBackend(email: string, password: string): Promise<ApiUser> {
+  backendSessionStatus = 'unauthenticated';
   const result = await tokenRequest('/auth/login', { email, password });
   if (!result) throw new Error('Email or password is incorrect');
   await AsyncStorage.removeItem(WEB_SIGNOUT_MARKER);
@@ -165,6 +186,7 @@ export async function loginWithGoogleBackend(idToken: string): Promise<ApiUser> 
   if (authProviderMode !== 'backend') {
     throw new Error('Google sign-in requires the TerraQuest backend authentication provider.');
   }
+  backendSessionStatus = 'unauthenticated';
   const response = await fetch(`${API_BASE_URL}/auth/google`, {
     method: 'POST',
     credentials: 'include',
@@ -173,13 +195,19 @@ export async function loginWithGoogleBackend(idToken: string): Promise<ApiUser> 
   });
   if (!response.ok) throw await responseError(response);
   const result = await response.json() as TokenResponse;
+  if (!isApiUser(result.user)) throw new Error('The server returned an invalid account session.');
   sessionExpired = false;
-  if (Platform.OS !== 'web' && result.accessToken && result.refreshToken) {
+  if (Platform.OS !== 'web') {
+    if (!result.accessToken?.trim() || !result.refreshToken?.trim()) {
+      backendSessionStatus = 'unauthenticated';
+      throw new Error('The server did not issue valid session credentials.');
+    }
     await storeSessionCredentials({
       accessToken: result.accessToken,
       refreshToken: result.refreshToken,
     });
   }
+  backendSessionStatus = 'active';
   await AsyncStorage.removeItem(WEB_SIGNOUT_MARKER);
   await cacheAuthenticatedUser(result.user);
   return result.user;
@@ -188,7 +216,10 @@ export async function loginWithGoogleBackend(idToken: string): Promise<ApiUser> 
 
 async function refreshSession(): Promise<TokenResponse | null> {
   if (!refreshPromise) {
-    refreshPromise = tokenRequest('/auth/refresh', {}).finally(() => {
+    refreshPromise = tokenRequest('/auth/refresh', {}).then(result => {
+      if (result) refreshGeneration += 1;
+      return result;
+    }).finally(() => {
       refreshPromise = null;
     });
   }
@@ -196,13 +227,23 @@ async function refreshSession(): Promise<TokenResponse | null> {
 }
 
 export async function restoreBackendSession(): Promise<ApiUser | null> {
+  backendSessionStatus = 'restoring';
   let cachedUser: ApiUser | null = null;
   if (Platform.OS === 'web') {
-    if (await AsyncStorage.getItem(WEB_SIGNOUT_MARKER) === 'true') return null;
+    if (await AsyncStorage.getItem(WEB_SIGNOUT_MARKER) === 'true') {
+      backendSessionStatus = 'unauthenticated';
+      return null;
+    }
     cachedUser = await readCachedAuthenticatedUser();
-    if (!cachedUser) return null;
+    if (!cachedUser) {
+      backendSessionStatus = 'unauthenticated';
+      return null;
+    }
   }
-  if (Platform.OS !== 'web' && !(await readSessionCredentials())) return null;
+  if (Platform.OS !== 'web' && !(await readSessionCredentials())) {
+    backendSessionStatus = 'unauthenticated';
+    return null;
+  }
   try {
     const response = await authenticatedRequest('/auth/me', { method: 'GET' });
     if (response.status === 401) {
@@ -212,6 +253,7 @@ export async function restoreBackendSession(): Promise<ApiUser | null> {
     if (!response.ok) throw await responseError(response);
     const user: unknown = await response.json();
     if (!isApiUser(user)) throw new Error('The server returned an invalid account profile.');
+    backendSessionStatus = 'active';
     await cacheAuthenticatedUser(user);
     return user;
   } catch (error) {
@@ -219,10 +261,17 @@ export async function restoreBackendSession(): Promise<ApiUser | null> {
       error instanceof TypeError ||
       (error instanceof ApiResponseError && error.status >= 500)
     ) {
+      backendSessionStatus = 'offline';
       return cachedUser ?? readCachedAuthenticatedUser();
     }
+    backendSessionStatus = 'unauthenticated';
     throw error;
   }
+}
+
+function requiresBackendSession(path: string): boolean {
+  return ['/auth/me', '/auth/logout', '/users/me', '/travel', '/ai', '/reels', '/providers']
+    .some(prefix => path === prefix || path.startsWith(`${prefix}/`) || path.startsWith(`${prefix}?`));
 }
 
 export async function authenticatedRequest(
@@ -230,6 +279,21 @@ export async function authenticatedRequest(
   init: RequestInit = {},
   retryAfterRefresh = true,
 ): Promise<Response> {
+  if (authProviderMode === 'dummyjson' && requiresBackendSession(path)) {
+    throw new ApiResponseError('This service requires a TerraQuest account.', 401);
+  }
+  if (requiresBackendSession(path) && path !== '/auth/me') {
+    if (backendSessionStatus === 'offline') {
+      throw new ApiResponseError('Your saved data is available offline; account sync will resume when you reconnect.', 503);
+    }
+    if (sessionExpired || backendSessionStatus === 'expired' || backendSessionStatus === 'unauthenticated') {
+      throw new ApiResponseError('Your session has expired. Please sign in again.', 401);
+    }
+    if (backendSessionStatus === 'restoring') {
+      throw new ApiResponseError('Your account session is still being restored. Please try again shortly.', 503);
+    }
+  }
+  const requestRefreshGeneration = refreshGeneration;
   const usesBackendSession = authProviderMode === 'backend';
   const credentials = Platform.OS === 'web' || !usesBackendSession
     ? null
@@ -242,7 +306,15 @@ export async function authenticatedRequest(
     headers,
     credentials: usesBackendSession ? 'include' : 'omit',
   });
-  if (response.status !== 401 || !retryAfterRefresh || authProviderMode === 'dummyjson') return response;
+  if (
+    response.status !== 401 ||
+    !retryAfterRefresh ||
+    authProviderMode === 'dummyjson' ||
+    !requiresBackendSession(path)
+  ) return response;
+  if (requestRefreshGeneration !== refreshGeneration) {
+    return authenticatedRequest(path, init, false);
+  }
   const refreshed = await refreshSession();
   if (!refreshed) {
     await invalidateSession();
@@ -261,6 +333,7 @@ export async function logoutFromBackend(): Promise<boolean> {
   } finally {
     await clearSessionCredentials();
     await clearCachedAuthenticatedUser();
+    backendSessionStatus = 'unauthenticated';
     if (Platform.OS === 'web') {
       if (invalidated) await AsyncStorage.removeItem(WEB_SIGNOUT_MARKER);
       else await AsyncStorage.setItem(WEB_SIGNOUT_MARKER, 'true');

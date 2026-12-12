@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { authenticatedJson } from './api/backendApi';
+import { authProviderMode } from './api/authProviderMode';
 import {
   deleteExpenseRecord,
   deletePackRecord,
@@ -628,7 +629,7 @@ export async function removeMutation(ownerId: string, mutationId: string): Promi
 }
 
 export async function syncMutationQueue(ownerId: string, forceRetry = false): Promise<number> {
-  if (ownerId === 'guest') return 0;
+  if (ownerId === 'guest' || authProviderMode !== 'backend') return 0;
   const active = synchronizationTasks.get(ownerId);
   if (active) return active;
   const task = performMutationQueueSync(ownerId, forceRetry);
@@ -656,7 +657,7 @@ type RemoteJournalEntry = {
 };
 
 export async function syncAccountTravelRecords(ownerId: string, forceRetry = false): Promise<number> {
-  if (ownerId === 'guest') return 0;
+  if (ownerId === 'guest' || authProviderMode !== 'backend') return 0;
   const synced = await syncMutationQueue(ownerId, forceRetry);
   try {
     const [remoteContacts, remoteEntries] = await Promise.all([

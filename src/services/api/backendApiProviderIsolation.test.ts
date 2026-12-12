@@ -36,13 +36,9 @@ describe('backend API isolation in DummyJSON authentication mode', () => {
     });
 
     try {
-      const response = await authenticatedRequest('/travel/trips');
-
-      expect(response.status).toBe(401);
-      expect(request).toHaveBeenCalledTimes(1);
-      const [, init] = request.mock.calls[0]!;
-      expect(init.credentials).toBe('omit');
-      expect(new Headers(init.headers).has('Authorization')).toBe(false);
+      await expect(authenticatedRequest('/travel/trips'))
+        .rejects.toMatchObject({ status: 401 });
+      expect(request).not.toHaveBeenCalled();
       expect(readSessionCredentials).not.toHaveBeenCalled();
       expect(storeSessionCredentials).not.toHaveBeenCalled();
       expect(clearSessionCredentials).not.toHaveBeenCalled();
