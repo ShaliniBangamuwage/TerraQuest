@@ -196,6 +196,21 @@ export function HomeScreen({ navigation }: TabProps<'Explore'>) {
     { title: 'Guardian', detail: 'Safety information', icon: 'shield', action: () => navigation.navigate('TravelGuardian') },
     { title: 'Passport', detail: 'Journeys & diary', icon: 'book-open', action: () => navigation.navigate('DigitalPassport') },
   ];
+  const continents = [
+    ['Africa', 'compass'],
+    ['Americas', 'globe'],
+    ['Asia', 'sun'],
+    ['Europe', 'map'],
+    ['Oceania', 'navigation'],
+  ] as const;
+  const travelInterests = [
+    ['Beaches', 'sun'],
+    ['Mountains', 'triangle'],
+    ['Culture', 'camera'],
+    ['Wildlife', 'eye'],
+    ['History', 'book-open'],
+    ['City breaks', 'home'],
+  ] as const;
 
   return (
     <ScrollView
@@ -226,6 +241,51 @@ export function HomeScreen({ navigation }: TabProps<'Explore'>) {
         <Text style={{ flex: 1, color: colors.secondary }}>Search countries, cities or regions…</Text>
         <Feather name="sliders" size={18} color={colors.accent} />
       </Pressable>
+      <View style={{ gap: spacing[12] }}>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+          <ScreenIntro eyebrow="Where next" title="Explore by continent" />
+          <Pressable accessibilityRole="button" onPress={() => navigation.navigate('CountryExplorer')} style={{ minHeight: 44, justifyContent: 'center' }}>
+            <Text style={{ color: colors.accent, fontWeight: '800' }}>View all</Text>
+          </Pressable>
+        </View>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing[8] }}>
+          {continents.map(([continent, icon]) => {
+            const count = items.filter(country => country.region === continent).length;
+            return (
+              <Pressable
+                key={continent}
+                accessibilityRole="button"
+                onPress={() => navigation.navigate('CountryExplorer')}
+                style={{ width: layout.isTablet ? 152 : 136, minHeight: 92, borderRadius: radii[16], borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, padding: spacing[12], justifyContent: 'space-between' }}
+              >
+                <View style={{ width: 34, height: 34, borderRadius: radii[12], backgroundColor: colors.accentSoft, alignItems: 'center', justifyContent: 'center' }}>
+                  <Feather name={icon} size={16} color={colors.accent} />
+                </View>
+                <View>
+                  <Text numberOfLines={1} style={{ color: colors.text, fontFamily: typography.heading, fontWeight: '700', fontSize: 13 }}>{continent}</Text>
+                  <Text style={{ color: colors.secondary, fontFamily: typography.mono, fontSize: 9, marginTop: 3 }}>{count ? `${count} places` : 'Explore'}</Text>
+                </View>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      </View>
+      <View style={{ gap: spacing[12] }}>
+        <ScreenIntro eyebrow="Travel mood" title="Choose a feeling" />
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing[8] }}>
+          {travelInterests.map(([interest, icon]) => (
+            <Pressable
+              key={interest}
+              accessibilityRole="button"
+              onPress={() => openAssistant(`Find destinations with a ${interest.toLowerCase()} travel experience and explain why they are suitable.`)}
+              style={{ minHeight: 48, borderRadius: radii.pill, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, paddingHorizontal: spacing[16], flexDirection: 'row', alignItems: 'center', gap: 8 }}
+            >
+              <Feather name={icon} size={16} color={colors.accent} />
+              <Text style={{ color: colors.text, fontWeight: '700', fontSize: 12 }}>{interest}</Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+      </View>
       {featured || status === 'loading' ? (
         <View style={{ flexDirection: layout.isDesktop ? 'row' : 'column', alignItems: 'stretch', gap: spacing[16] }}>
           <View style={{ flex: layout.isDesktop ? 1.55 : undefined, minWidth: 0 }}>

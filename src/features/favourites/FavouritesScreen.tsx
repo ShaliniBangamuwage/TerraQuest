@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { Feather } from '@expo/vector-icons';
+import { ActivityIndicator, FlatList, Modal, Pressable, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { NativeStackNavigationProp, NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { AppTabParamList, RootStackParamList } from '../../navigation/types';
@@ -23,7 +24,14 @@ function FavouritesContent({ navigation, showBack }: ContentProps) {
   const { width } = useWindowDimensions();
   const layout = getLayout(width);
   const [query, setQuery] = useState('');
-  const filtered = useMemo(() => items.filter(item => item.name.common.toLowerCase().includes(query.toLowerCase())), [items, query]);
+  const [sortBy, setSortBy] = useState<'name' | 'region'>('name');
+  const [sortOpen, setSortOpen] = useState(false);
+  const filtered = useMemo(() => items
+    .filter(item => item.name.common.toLowerCase().includes(query.toLowerCase()))
+    .slice()
+    .sort((a, b) => sortBy === 'region'
+      ? `${a.region ?? ''}-${a.name.common}`.localeCompare(`${b.region ?? ''}-${b.name.common}`)
+      : a.name.common.localeCompare(b.name.common)), [items, query, sortBy]);
 
   useEffect(() => { void dispatch(loadFavourites()); }, [dispatch]);
 
@@ -39,6 +47,42 @@ function FavouritesContent({ navigation, showBack }: ContentProps) {
         placeholderTextColor={colors.secondary}
         style={{ height: 52, borderRadius: radii.pill, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, color: colors.text, paddingHorizontal: 18 }}
       />
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing[12] }}>
+        <Text style={{ color: colors.secondary, fontSize: 12 }}>
+          {filtered.length} {filtered.length === 1 ? 'destination' : 'destinations'}{showBack ? '' : ' in your field journal'}
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Sort favourites by ${sortBy}`}
+          onPress={() => setSortOpen(true)}
+          style={{ minHeight: 44, minWidth: 128, borderRadius: radii.pill, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, paddingHorizontal: spacing[16], flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 }}
+        >
+          <Feather name="sliders" size={15} color={colors.accent} />
+          <Text style={{ color: colors.text, fontWeight: '700', fontSize: 12 }}>{sortBy === 'name' ? 'Name' : 'Region'}</Text>
+        </Pressable>
+      </View>
+      <Modal visible={sortOpen} transparent animationType="fade" onRequestClose={() => setSortOpen(false)}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Close sort menu" onPress={() => setSortOpen(false)} style={{ flex: 1, backgroundColor: 'rgba(7,12,10,0.62)', alignItems: 'center', justifyContent: 'center', padding: spacing[24] }}>
+          <Pressable accessibilityRole="menu" onPress={() => undefined} style={{ width: '100%', maxWidth: 360, borderRadius: radii[20], backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, padding: spacing[16], gap: 8 }}>
+            <Text style={{ color: colors.text, fontFamily: typography.heading, fontSize: 18, marginBottom: 4 }}>Sort destinations</Text>
+            {([
+              ['name', 'Name'],
+              ['region', 'Region, then name'],
+            ] as const).map(([value, label]) => (
+              <Pressable
+                key={value}
+                accessibilityRole="menuitem"
+                accessibilityState={{ selected: sortBy === value }}
+                onPress={() => { setSortBy(value); setSortOpen(false); }}
+                style={{ minHeight: 48, borderRadius: radii[12], borderWidth: 1, borderColor: sortBy === value ? colors.accent : colors.border, backgroundColor: sortBy === value ? colors.accentSoft : colors.background, paddingHorizontal: spacing[16], flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}
+              >
+                <Text style={{ color: colors.text, fontWeight: sortBy === value ? '700' : '500' }}>{label}</Text>
+                {sortBy === value ? <Feather name="check" size={18} color={colors.accent} /> : null}
+              </Pressable>
+            ))}
+          </Pressable>
+        </Pressable>
+      </Modal>
       {items.length === 0 && !loading ? (
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, padding: spacing[32], borderRadius: radii[24], backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border }}>
           <View style={{ width: 68, height: 68, borderRadius: radii[20], backgroundColor: colors.accentSoft, alignItems: 'center', justifyContent: 'center' }}>
