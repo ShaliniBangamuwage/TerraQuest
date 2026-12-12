@@ -6,7 +6,6 @@ import {
   storeSessionCredentials,
 } from '../storage/secureSessionStorage';
 import { authProviderMode } from './authProviderMode';
-import { resetGoogleSignInIfSupported } from './googleSignInRuntime';
 
 export type ApiUser = {
   id: string;
@@ -28,7 +27,6 @@ const configuredApiUrl = Platform.OS === 'web'
 export const API_BASE_URL = (configuredApiUrl ?? 'http://localhost:3000/api').replace(/\/$/, '');
 const WEB_SIGNOUT_MARKER = 'terraquest.auth.signed-out';
 const CACHED_USER_KEY = 'terraquest.auth.cached-user.v1';
-const GOOGLE_SIGNIN_MARKER = 'terraquest.auth.google-provider.v1';
 let refreshPromise: Promise<TokenResponse | null> | null = null;
 let sessionExpirationTask: Promise<void> | null = null;
 let sessionExpired = false;
@@ -182,7 +180,6 @@ export async function loginWithGoogleBackend(idToken: string): Promise<ApiUser> 
       refreshToken: result.refreshToken,
     });
   }
-  if (Platform.OS === 'android') await AsyncStorage.setItem(GOOGLE_SIGNIN_MARKER, 'true');
   await AsyncStorage.removeItem(WEB_SIGNOUT_MARKER);
   await cacheAuthenticatedUser(result.user);
   return result.user;
@@ -267,14 +264,6 @@ export async function logoutFromBackend(): Promise<boolean> {
     if (Platform.OS === 'web') {
       if (invalidated) await AsyncStorage.removeItem(WEB_SIGNOUT_MARKER);
       else await AsyncStorage.setItem(WEB_SIGNOUT_MARKER, 'true');
-    }
-  }
-  if (Platform.OS === 'android' && await AsyncStorage.getItem(GOOGLE_SIGNIN_MARKER) === 'true') {
-    try {
-      await resetGoogleSignInIfSupported();
-      await AsyncStorage.removeItem(GOOGLE_SIGNIN_MARKER);
-    } catch {
-      throw new Error('TerraQuest signed out, but Google sign-in could not be reset on this device.');
     }
   }
   return invalidated;
